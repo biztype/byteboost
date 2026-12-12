@@ -16,7 +16,14 @@ when they are needed.
 
 ## Downloads
 
-Find packaged builds on the [GitHub Releases page](https://github.com/biztype/download-manager/releases).
+Download ByteBoost v1.0.0:
+
+- [Windows 64-bit (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-1.0.0-windows-x64.zip)
+- [Linux 64-bit (.tar.gz)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-1.0.0-linux-x86_64.tar.gz)
+- [macOS (.dmg)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-1.0.0-macos.dmg)
+- [Browser extension (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-extension-1.0.0.zip)
+
+See the [GitHub Releases page](https://github.com/biztype/download-manager/releases) for checksums and future versions.
 
 ## Build and test
 
