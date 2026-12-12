@@ -14,6 +14,10 @@ support in the source and a companion browser extension.
 Optional tools such as `yt-dlp`, Deno, FFmpeg, and `aria2` are not bundled; the app explains
 when they are needed.
 
+## Downloads
+
+Find packaged builds on the [GitHub Releases page](https://github.com/biztype/download-manager/releases).
+
 ## Build and test
 
 Install Rust stable (1.89 or newer) and Node.js 18 or newer. Platform-specific build
