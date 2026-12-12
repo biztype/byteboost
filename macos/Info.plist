@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>ByteBoost</string>
+  <key>CFBundleDisplayName</key><string>ByteBoost</string>
+  <key>CFBundleIdentifier</key><string>app.byteboost.ByteBoost</string>
+  <key>CFBundleExecutable</key><string>byteboost</string>
+  <key>CFBundleIconFile</key><string>ByteBoost</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.utilities</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>Copyright (C) 2026 ByteBoost</string>
+  <key>NSLocalNetworkUsageDescription</key><string>ByteBoost talks to its browser extension on this Mac and, if you turn it on, to the phone remote on your home Wi-Fi.</string>
+  <key>NSAppleEventsUsageDescription</key><string>ByteBoost uses this to show notifications and bring its window forward.</string>
+</dict>
+</plist>

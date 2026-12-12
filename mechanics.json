@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "values": [
+    {"name":"partial response status","group":"HTTP transfers","value":206,"source":"function 0x58fb50"},
+    {"name":"content range fields","group":"HTTP transfers","value":"byte start, byte end, full size","source":"functions 0x584b40 and 0x58fb50"},
+    {"name":"file validators","group":"HTTP transfers","value":"ETag or Last-Modified","source":"functions 0x58fb50 and 0x584b40"},
+    {"name":"conditional range header","group":"HTTP transfers","value":"If-Range","source":"function 0x5defe0"},
+    {"name":"server-provided filename source","group":"HTTP transfers","value":"Content-Disposition","source":"function 0x58fb50"},
+    {"name":"default connections per file","group":"Connections","value":8,"estimated":true},
+    {"name":"minimum bytes per segment","group":"Connections","value":262144,"unit":"bytes","estimated":true},
+    {"name":"segment distribution","group":"Connections","value":"equal divisions with the remainder in the last part","estimated":true},
+    {"name":"default simultaneous queued files","group":"Queues","value":2,"estimated":true},
+    {"name":"preserve queue order","group":"Queues","value":true,"source":"functions 0x49e3b0 and 0x49ee60"},
+    {"name":"per-queue schedules","group":"Queues","value":true,"source":"functions 0x49dde0 and 0x49df20"},
+    {"name":"automatic start enabled by default","group":"Scheduler","value":false,"source":"function 0x529ca0"},
+    {"name":"automatic stop enabled by default","group":"Scheduler","value":false,"source":"function 0x529ca0"},
+    {"name":"default weekday mask","group":"Scheduler","value":127,"source":"function 0x529ca0"},
+    {"name":"default start time","group":"Scheduler","value":"23:00","source":"function 0x529ca0"},
+    {"name":"default stop time","group":"Scheduler","value":"07:30","source":"function 0x529ca0"},
+    {"name":"speed limiter is configurable","group":"Speed limit","value":true,"source":"functions 0x5bdb20 and 0x5bdba0"}
+  ]
+}

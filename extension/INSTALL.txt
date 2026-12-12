@@ -1,0 +1,29 @@
+ByteBoost browser extension: how to install
+============================================
+
+Keep ByteBoost running on this PC; the extension sends downloads to it.
+
+Chrome, Edge, Brave, Opera or Vivaldi
+  1. Open the extensions page:
+       Chrome   chrome://extensions
+       Edge     edge://extensions
+       Brave    brave://extensions
+       Opera    opera://extensions
+       Vivaldi  vivaldi://extensions
+  2. Turn on Developer mode.
+  3. Click "Load unpacked" and choose this "extension" folder.
+
+Firefox (version 128 or newer)
+  For a quick try (removed when Firefox restarts):
+  1. Open about:debugging#/runtime/this-firefox
+  2. Click "Load Temporary Add-on..." and choose manifest.json in this folder.
+  3. Click the ByteBoost toolbar button and press "Allow" once.
+  To keep it installed, Firefox needs the add-on signed by Mozilla (free):
+  upload ByteBoost-extension.zip at https://addons.mozilla.org/developers/
+  as "On your own" (unlisted), then install the signed .xpi it gives back.
+
+Safari
+  Not supported: Apple requires a Mac with Xcode to package Safari extensions.
+
+Updating: after a new version of ByteBoost, reload the extension on the
+extensions page (or load it again in Firefox).

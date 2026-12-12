@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>ByteBoost</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header>
+    <img src="icons/32.png" alt="" width="24" height="24">
+    <h1>ByteBoost</h1>
+    <span id="status" class="status" data-state="checking"><i></i><span>Checking…</span></span>
+  </header>
+
+  <div id="access" class="access" hidden>
+    <strong>Allow ByteBoost on all websites</strong>
+    <small>Your browser needs this once so ByteBoost can catch downloads and videos and reach the app on this PC.</small>
+    <button id="grant" type="button">Allow</button>
+  </div>
+
+  <label class="toggle">
+    <span>
+      <strong>Catch browser downloads</strong>
+      <small>Downloads you start in the browser open in ByteBoost.</small>
+    </span>
+    <input id="enabled" type="checkbox">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+
+  <label class="toggle">
+    <span>
+      <strong>Video download button</strong>
+      <small>Show "Download with ByteBoost" over videos.</small>
+    </span>
+    <input id="videoButton" type="checkbox">
+    <span class="switch" aria-hidden="true"></span>
+  </label>
+
+  <section id="media" hidden>
+    <label>Media on this page</label>
+    <ul id="mediaList"></ul>
+  </section>
+
+  <section>
+    <label for="types">Only these file types</label>
+    <input id="types" type="text" placeholder="All files (e.g. zip exe msi iso mp4)" spellcheck="false">
+    <label for="minSize">Leave files smaller than</label>
+    <div class="unit"><input id="minSize" type="number" min="0" step="1"><span>KB</span></div>
+  </section>
+
+  <form id="send">
+    <label for="link">Send a link</label>
+    <div class="row">
+      <input id="link" type="url" placeholder="https://…" required>
+      <button type="submit">Download</button>
+    </div>
+    <p id="message" role="status"></p>
+  </form>
+
+  <footer>Right-click a link or page for more ByteBoost options. Videos on YouTube, Instagram, Pinterest, TikTok and similar sites, and streams on other sites, download through yt-dlp in ByteBoost. Copy-protected sites such as Netflix can't be downloaded.</footer>
+</body>
+</html>

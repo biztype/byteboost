@@ -1,0 +1,250 @@
+//! Keeping ByteBoost and yt-dlp current.
+//!
+//! yt-dlp updates itself (`yt-dlp -U`); YouTube changes often enough that an old copy stops
+//! working. ByteBoost checks the latest GitHub release of the repository set in Settings,
+//! downloads its .exe and swaps it in after ByteBoost closes.
+
+use serde::Deserialize;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// A version like "0.2.10" or "v0.2.10" as numbers, for comparing.
+pub fn version_parts(text: &str) -> Vec<u64> {
+    text.trim()
+        .trim_start_matches(['v', 'V'])
+        .split(['.', '-', '+'])
+        .take(3)
+        .map(|part| part.parse().unwrap_or(0))
+        .collect()
+}
+
+pub fn is_newer(candidate: &str, current: &str) -> bool {
+    let (mut a, mut b) = (version_parts(candidate), version_parts(current));
+    a.resize(3, 0);
+    b.resize(3, 0);
+    a > b
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Release {
+    pub version: String,
+    pub download: String,
+    pub notes: String,
+    pub page: String,
+}
+
+#[derive(Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    html_url: String,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+/// The newest release of `repository` ("owner/name") if it's newer than `current`.
+/// `api` is normally https://api.github.com (tests point it at a local server).
+pub fn check(api: &str, repository: &str, current: &str) -> Result<Option<Release>, String> {
+    let repository = repository.trim().trim_start_matches("https://github.com/").trim_matches('/');
+    if repository.split('/').filter(|part| !part.is_empty()).count() != 2 {
+        return Err("Set the GitHub repository (owner/name) that publishes ByteBoost releases.".into());
+    }
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).user_agent(crate::model::DEFAULT_USER_AGENT).build();
+    let response = agent
+        .get(&format!("{api}/repos/{repository}/releases/latest"))
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|error| match error {
+            ureq::Error::Status(404, _) => "That repository has no published releases yet.".to_owned(),
+            other => format!("Couldn't check for updates: {other}"),
+        })?;
+    let text = response.into_string().map_err(|error| format!("Couldn't read GitHub's reply: {error}"))?;
+    let release: GithubRelease = serde_json::from_str(&text).map_err(|error| format!("Unexpected reply from GitHub: {error}"))?;
+    if !is_newer(&release.tag_name, current) {
+        return Ok(None);
+    }
+    // macOS apps are replaced by downloading the new .dmg, so the release page is enough.
+    let download = if cfg!(target_os = "macos") {
+        release.html_url.clone()
+    } else {
+        release
+            .assets
+            .iter()
+            .find(|asset| asset_for_this_system(&asset.name))
+            .ok_or_else(|| format!("Release {} has no {} to install.", release.tag_name, if cfg!(windows) { ".exe" } else { "Linux build" }))?
+            .browser_download_url
+            .clone()
+    };
+    Ok(Some(Release {
+        version: release.tag_name.trim_start_matches(['v', 'V']).to_owned(),
+        download,
+        notes: release.body,
+        page: release.html_url,
+    }))
+}
+
+/// The release file for this system: ByteBoost.exe on Windows, ByteBoost-linux-x86_64 on Linux.
+fn asset_for_this_system(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if cfg!(windows) {
+        name.ends_with(".exe")
+    } else {
+        name.contains("linux") && name.contains(std::env::consts::ARCH) && !name.ends_with(".tar.gz") && !name.ends_with(".zip")
+    }
+}
+
+/// Downloads the new exe next to the library and prepares a helper that swaps it in once
+/// ByteBoost has closed, then starts the new version. Returns the helper to run.
+pub fn prepare(release: &Release, storage: &Path, current_exe: &Path) -> Result<PathBuf, String> {
+    let folder = storage.join("update");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let new_exe = folder.join(if cfg!(windows) { "ByteBoost-new.exe" } else { "ByteBoost-new" });
+    let response = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(600))
+        .user_agent(crate::model::DEFAULT_USER_AGENT)
+        .build()
+        .get(&release.download)
+        .call()
+        .map_err(|error| format!("Couldn't download the update: {error}"))?;
+    let mut file = std::fs::File::create(&new_exe).map_err(|e| e.to_string())?;
+    std::io::copy(&mut response.into_reader(), &mut file).map_err(|e| format!("Couldn't save the update: {e}"))?;
+    drop(file);
+    let size = std::fs::metadata(&new_exe).map(|m| m.len()).unwrap_or(0);
+    if size < 100 * 1024 {
+        return Err("The downloaded update looks incomplete; nothing was changed.".into());
+    }
+    #[cfg(not(windows))]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&new_exe, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        let helper = folder.join("apply-update.sh");
+        let script = format!(
+            "#!/bin/sh\n# Waits for ByteBoost to close, swaps in the new version, then starts it.\n\
+             while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
+             mv -f '{new}' '{exe}' && exec '{exe}'\n",
+            pid = std::process::id(),
+            new = new_exe.display(),
+            exe = current_exe.display()
+        );
+        std::fs::write(&helper, script).map_err(|e| e.to_string())?;
+        return Ok(helper);
+    }
+    #[allow(unreachable_code)]
+    let helper = folder.join("apply-update.cmd");
+    let script = format!(
+        "@echo off\r\nrem Waits for ByteBoost to close, swaps in the new version, then starts it.\r\n\
+         for /l %%i in (1,1,30) do (\r\n  move /y \"{new}\" \"{exe}\" >nul 2>&1 && goto done\r\n  timeout /t 1 /nobreak >nul\r\n)\r\n\
+         exit /b 1\r\n:done\r\nstart \"\" \"{exe}\"\r\n",
+        new = new_exe.display(),
+        exe = current_exe.display()
+    );
+    std::fs::write(&helper, script).map_err(|e| e.to_string())?;
+    Ok(helper)
+}
+
+/// Runs the helper in the background; ByteBoost should close right after.
+pub fn launch(helper: &Path) -> std::io::Result<()> {
+    let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+    if cfg!(windows) {
+        command.arg("/c");
+    }
+    command.arg(helper).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command.spawn().map(|_| ())
+}
+
+/// Updates yt-dlp in place; returns what it said, in one line.
+pub fn update_ytdlp(ytdlp: &Path) -> Result<String, String> {
+    let mut command = Command::new(ytdlp);
+    command.arg("-U").stdin(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    let output = command.output().map_err(|error| format!("Couldn't run yt-dlp: {error}"))?;
+    let text = String::from_utf8_lossy(&output.stdout).to_string() + &String::from_utf8_lossy(&output.stderr);
+    summarise_ytdlp(&text, output.status.success())
+}
+
+pub fn summarise_ytdlp(text: &str, ok: bool) -> Result<String, String> {
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    if let Some(line) = lines.iter().find(|l| l.contains("Updated yt-dlp to")) {
+        return Ok(line.trim_start_matches("[debug] ").to_owned());
+    }
+    if let Some(line) = lines.iter().find(|l| l.contains("is up to date")) {
+        return Ok((*line).to_owned());
+    }
+    let last = lines.last().copied().unwrap_or("yt-dlp gave no answer.");
+    if ok { Ok(last.to_owned()) } else { Err(last.trim_start_matches("ERROR: ").to_owned()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{Read, Write};
+
+    #[test]
+    fn compares_versions() {
+        assert!(is_newer("v0.2.0", "0.1.0"));
+        assert!(is_newer("0.1.10", "0.1.9"));
+        assert!(!is_newer("v0.1.0", "0.1.0"));
+        assert!(!is_newer("0.0.9", "0.1.0"));
+        assert!(is_newer("1.0", "0.9.9"));
+    }
+
+    #[test]
+    fn reads_yt_dlp_update_output() {
+        assert_eq!(summarise_ytdlp("Latest version: stable@2026.12.20\nUpdating to stable@2026.12.20 ...\nUpdated yt-dlp to stable@2026.12.20", true).unwrap(), "Updated yt-dlp to stable@2026.12.20");
+        assert!(summarise_ytdlp("Current version: stable@2026.12.06\nyt-dlp is up to date (stable@2026.12.06)", true).unwrap().contains("up to date"));
+        assert!(summarise_ytdlp("ERROR: Unable to write to C:\\x", false).is_err());
+    }
+
+    #[test]
+    fn finds_a_newer_release_on_github() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let api = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut stream = stream;
+                let mut buffer = [0u8; 2048];
+                let n = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..n]).to_string();
+                let body = if request.contains("/repos/me/byteboost/releases/latest") {
+                    r#"{"tag_name":"v0.3.0","body":"Faster","html_url":"https://github.com/me/byteboost/releases/v0.3.0","assets":[{"name":"ByteBoost-1.0.0-linux-x86_64.tar.gz","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.0-linux-x86_64.tar.gz"},{"name":"ByteBoost.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost.exe"},{"name":"ByteBoost-linux-x86_64","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-linux-x86_64"}]}"#
+                } else {
+                    ""
+                };
+                let status = if body.is_empty() { "404 Not Found" } else { "200 OK" };
+                let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let release = check(&api, "me/byteboost", "0.1.0").unwrap().unwrap();
+        assert_eq!(release.version, "0.3.0");
+        // Each system picks its own file: the exe on Windows, the bare program on Linux.
+        let expected = if cfg!(windows) {
+            "ByteBoost.exe"
+        } else if cfg!(target_os = "macos") {
+            "releases/v0.3.0"
+        } else {
+            "ByteBoost-linux-x86_64"
+        };
+        assert!(release.download.ends_with(expected), "{}", release.download);
+        assert_eq!(check(&api, "https://github.com/me/byteboost/", "0.3.0").unwrap(), None);
+        assert!(check(&api, "someone/missing", "0.1.0").unwrap_err().contains("no published releases"));
+        assert!(check(&api, "", "0.1.0").is_err());
+    }
+}

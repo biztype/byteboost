@@ -1,0 +1,232 @@
+# ByteBoost: project context
+
+Start here if you're picking this project up. This file explains what ByteBoost is, how the
+code is organised, how to build and test it, and the decisions and traps that aren't obvious
+from the code. It's written for people and for AI coding assistants alike.
+
+---
+
+## 1. What ByteBoost is
+
+A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**, **Linux** and
+**macOS**, plus a **browser extension** that hands downloads to it.
+
+| | |
+|---|---|
+| Version | 1.0.0 (`native/Cargo.toml`) |
+| Language | Rust (2021 edition), single native executable, no runtime needed |
+| UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
+| Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |
+| Data folder | Windows `%LOCALAPPDATA%\ByteBoost`, Linux `~/.local/share/ByteBoost`, macOS `~/Library/Application Support/ByteBoost` |
+| Earlier names | "Parcel Downloads", then "Grabbit IDM". Old data folders are migrated automatically; the Cargo package and some internal names still say `parcel` (see section 9). |
+
+### Features
+
+- **Fast downloads**: splits a file into up to 32 parts fetched at once, resumes safely
+  (ETag / Last-Modified validators with `If-Range`), retries failures.
+- **IDM-style progress bar** showing each part, and a per-connection details panel.
+- **Queues and schedules**: named queues, start/stop times, files at once, speed-limit schedule.
+- **Speed limits**: overall, per download (changes live), and on a schedule. **Priority** High/Normal/Low.
+- **Mirrors**: other links to the same file share its parts.
+- **Videos** from YouTube, Instagram, Pinterest and HLS/DASH streams via **yt-dlp** (+ Deno, ffmpeg).
+- **Torrents and magnet links** via **aria2**.
+- **MEGA links** (`mega.rs`): public file and shared-folder links. MEGA's API gives a temporary
+  address for the encrypted file; parts are fetched in parallel (`<url>/<start>-<end>`), then
+  decrypted with AES-128-CTR while the parts are joined, and MEGA's CBC-MAC is checked before the
+  file is saved. The key after `#` never leaves the PC. A shared folder becomes one task per file
+  (`TransferError::Folder`). MEGA's transfer quota is respected, not bypassed: HTTP 509 / error -17
+  becomes `TransferError::Quota`, and the manager waits (MEGA's `X-MEGA-Time-Left`, else 30 min)
+  and retries automatically, keeping the parts. The extension's `mega.js` adds a button on mega.nz pages.
+- **Browser extension**: catches browser downloads, adds a "Download video" button on pages.
+- **Site grabber**: crawls a site and lists its files to pick from.
+- **Batch links** with patterns (`file[01-20].zip`), **duplicate check**, **checksum** check (MD5/SHA-1/SHA-256/SHA-512).
+- **Virus scan** of finished files (Windows Defender / ClamAV).
+- **Notifications**, **phone remote** (web page on the LAN, 6-digit code pairing), **auto-update** from GitHub releases.
+- Dark and light themes, cobalt-and-slate design.
+
+---
+
+## 2. Repository map
+
+```
+.
+├─ native/                    The desktop app (Rust crate "parcel-downloads")
+│  ├─ Cargo.toml, Cargo.lock  Dependencies; release profile (LTO, stripped)
+│  ├─ build.rs                Windows: embeds icon, version info and app manifest via rc.exe
+│  ├─ assets/                 Logo (svg/png/ico), Windows app manifest
+│  └─ src/
+│     ├─ main.rs              Start-up: crash reporter, single instance, window, bridge, notifier
+│     ├─ ui.rs                ALL screens and dialogs (~4.5k lines), palette, preview renderer test
+│     ├─ manager.rs           The download manager: queue, workers, retries, events, scans
+│     ├─ transfer.rs          HTTP engine: probing, segment plan, ranged parts, resume, mirrors, rate limit
+│     ├─ transfer_tests.rs    Engine tests against a local fake HTTP server
+│     ├─ model.rs             Data types (Download, Settings, Library...), storage folder, helpers
+│     ├─ video.rs             yt-dlp integration and tool lookup (`find`)
+│     ├─ torrent.rs           aria2 integration
+│     ├─ mega.rs              MEGA links: API, AES decryption, integrity check
+│     ├─ bridge.rs            Local HTTP bridge for the browser extension (127.0.0.1:52817)
+│     ├─ remote.rs            Phone remote web server (0.0.0.0:52818) with code pairing
+│     ├─ grabber.rs           Site grabber (link extraction and same-host crawl)
+│     ├─ checksum.rs          Hashing (MD5 hand-written, SHA via ring)
+│     ├─ scan.rs              Virus scanning (MpCmdRun / clamdscan / clamscan)
+│     ├─ notify.rs            Notifications (Windows tray balloon, notify-send, osascript)
+│     ├─ instance.rs          Single instance + crash reports + error dialogs
+│     └─ update.rs            GitHub release check, self-update, yt-dlp update
+├─ extension/                 Browser extension (manifest.json, background.js, content.js,
+│                             media.js, parcel.js = bridge client, popup.*, INSTALL.txt)
+├─ extension-tests/           video-button.html: a test page for the "Download video" button
+├─ build.cjs                  Windows build + packaging (Build/, Build/release/); `node build.cjs linux`
+├─ linux/                     build.sh, install.sh, .desktop entry, README
+├─ macos/                     build.sh (universal .app + .dmg, signing), Info.plist, icon, README
+├─ release/README.txt         README shipped inside the Windows zip
+├─ tools/make_logo.py         Generates every logo/icon size from one vector definition
+├─ .github/workflows/release.yml  CI: builds all three systems on a `v*` tag, makes a GitHub release
+├─ .github/CONTRIBUTING.md    Contribution guidelines
+├─ .github/SECURITY.md        Security reporting policy
+├─ MECHANICS.md               Download-engine rules and the reasoning behind them
+├─ README.md                  Project overview and build instructions
+└─ PROJECT_CONTEXT.md         This file
+```
+
+Ignored (not in git): `Build/` (outputs), `target*/` (compiler caches), `.tooling/` (local
+Rust toolchain on the original PC), `shots/`.
+
+---
+
+## 3. Building and running
+
+### Prerequisites
+- **Rust** stable (https://rustup.rs). The code uses `File::try_lock`, so Rust **1.89+**.
+- **Windows**: Visual Studio Build Tools (C++ workload, Windows SDK) for linking and `rc.exe`.
+- **Node.js** 18+ for `build.cjs`.
+- **Linux**: a C compiler; to *run*, X11 or Wayland with OpenGL. **macOS**: Xcode command-line tools.
+
+### Commands (run from the repository root)
+
+| Task | Command |
+|---|---|
+| Run while developing | `cargo run --manifest-path native/Cargo.toml` |
+| Tests | `cargo test --manifest-path native/Cargo.toml` |
+| Windows release + package | `node build.cjs` → `Build/ByteBoost.exe`, `Build/release/*` |
+| Linux release (on Linux) | `sh linux/build.sh` → `Build/linux/*` |
+| Linux release (on Windows with Docker) | `node build.cjs linux` |
+| macOS release (on a Mac) | `sh macos/build.sh` → `Build/macos/*.dmg` |
+| All three via GitHub | push a tag `v1.2.3`; see `.github/workflows/release.yml` |
+| Try the extension | Load `extension/` unpacked in Chrome/Edge, open `extension-tests/video-button.html` |
+
+On the original Windows PC there is a portable toolchain: `.tooling\cargo-local.cmd test --offline --locked ...`.
+`build.cjs` uses it automatically when present, otherwise plain `cargo`.
+
+**Release builds use LTO** and take a few minutes; debug builds take seconds.
+If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before `node build.cjs`.
+
+### Releasing a new version
+1. Bump `version` in `native/Cargo.toml` (and run any build so `Cargo.lock` updates).
+2. Commit, tag `vX.Y.Z`, push the tag. CI builds and publishes the GitHub release.
+3. The app's auto-update reads `releases/latest` of the repo set in Options → Updates.
+   Windows picks the `.exe` asset, Linux `ByteBoost-linux-x86_64`, macOS opens the release page.
+
+---
+
+## 4. Architecture
+
+```
+          ┌──────────── ui.rs (egui, main thread) ────────────┐
+ user ──▶ │ Desktop: pages, dialogs, settings, context menus  │
+          └──────────────┬────────────────────────────────────┘
+                         │ calls / polls every frame (tick)
+                 ┌───────▼────────┐   mpsc channels   ┌────────────────────┐
+                 │  manager.rs    │◀──────────────────│ worker threads     │
+                 │  Library state │──── spawns ──────▶│ transfer / video / │
+                 │  queue, events │                   │ torrent / scan     │
+                 └───────┬────────┘                   └────────────────────┘
+                         │ saves library.json (atomic write, file lock)
+ browser ext ──HTTP──▶ bridge.rs ──▶ (queued into the UI on the next frame)
+ phone ───────HTTP──▶ remote.rs ──▶ (same)
+```
+
+- **One source of truth**: `Library` (downloads, queues, settings, events, daily stats) in
+  `model.rs`, owned by `Manager`, saved to `library.json` in the data folder.
+- **Workers** run on their own threads and report through `mpsc` channels and shared
+  `Arc<Progress>` atomics. The UI never blocks: `Manager::tick()` is called each frame.
+- **transfer.rs** probes with `Range: bytes=0-0`, builds a `SegmentPlan`
+  (`min(max(1, size / 256 KiB), connections)` parts), writes parts to a `.part` file, and
+  resumes only if the validator and size still match. `RateLimit` is a token bucket
+  (0 = unlimited); each download has its own limit plus the shared one.
+- **External tools** (yt-dlp, aria2, MpCmdRun, ClamAV) run as child processes; their output is
+  parsed line by line (`progress_line`, `verdict`, ...). Each parser has unit tests.
+- **Platform code** is behind `cfg(windows)`, `cfg(target_os = "macos")` etc. in
+  `notify.rs`, `instance.rs`, `scan.rs`, `update.rs` and `video.rs::find`.
+
+### Security boundaries (keep them)
+- The **bridge** listens on 127.0.0.1 only and accepts only extension origins
+  (`chrome-extension://`, `moz-extension://`, `extension://`, `safari-web-extension://`).
+- The **phone remote** is off by default. Pairing uses a 6-digit code valid 10 minutes, single
+  use, locked after 5 wrong tries; paired keys are stored as SHA-256 hashes.
+- Virus scanning never disables Defender's own remediation.
+
+---
+
+## 5. UI conventions
+
+- All drawing is custom in `ui.rs`. Colours come from palette functions (`PRIMARY()`, `CYAN()`,
+  `PANEL()`, `TEXT()`, `MUTED()`...), which switch for light/dark.
+- Palette (dark): primary `#2563EB`, accent `#618BFF`, surfaces `#08090C` → `#232936`,
+  text `#F0F2F8`, muted `#8D94A5`. Font for numbers: `mono()`.
+- **Preview renderer**: the ignored test `render_preview` draws every page and dialog off-screen
+  to PNGs (no window). Use it to check UI changes; a test also fails if a dialog grows taller
+  than the window allows.
+- Wording: plain, friendly, no jargon; buttons say what they do.
+
+---
+
+## 6. Tests
+
+- `cargo test` runs ~53 tests on Windows (~51 on Linux): the engine against a fake HTTP server
+  (ranges, resume, If-Range, mirrors, headers, rate limits), manager retries and events, parsers
+  for yt-dlp / aria2 / Defender / ClamAV output, update checks, patterns, UI stability.
+- Ignored tests need the network or real tools: real torrent, real Defender scan, real MEGA link (`MEGA_TEST_LINK`), preview render.
+  Run with `cargo test -- --ignored <name> --nocapture`.
+
+---
+
+## 7. Status (December 2026)
+
+| Platform | State |
+|---|---|
+| Windows 10/11 | Released build 1.0.0. Tested end to end (downloads, YouTube, Instagram, Pinterest, HLS, torrent pause/resume, Defender scan, single instance). |
+| Linux x86_64 | Builds and runs (tested in Debian under a virtual display, installer tested). Not yet tried on a real desktop (notifications, Wayland, ClamAV). |
+| macOS | Code compiles for Apple silicon and Intel; app/dmg must be built on a Mac or by CI. Not run on a real Mac yet. |
+| MEGA links | Built in (`mega.rs`): decryption, integrity check, folders and quota wait are unit-tested and MEGA's live API format was checked, but no real MEGA file has been downloaded end to end yet. Test with `MEGA_TEST_LINK` before release. |
+| Extension | Chrome, Edge, Brave tested; Firefox, Opera, Vivaldi untested live. Safari not supported. |
+
+### Known gaps / ideas
+- **Code signing**: Windows (SmartScreen warning) and macOS (Gatekeeper) builds are unsigned.
+- No installer on Windows (portable zip). An MSI/Inno Setup installer is a possible next step.
+- macOS uses ByteBoost's own window buttons (right side) instead of the native traffic lights.
+- Magnet-link and `.torrent` file association is set on Linux only.
+
+---
+
+## 8. Gotchas
+
+- **Editing files on Windows**: keep UTF-8. Windows PowerShell 5's `Get-Content`/`Set-Content`
+  re-encode files and garble characters like "…" and "·"; use an editor or Python.
+- **Line endings**: `.sh`, `.desktop`, `.plist`, `.yml` must stay LF (enforced in `.gitattributes`);
+  a CRLF version string once broke the Linux tarball name.
+- **egui dialogs** fade in; the preview renderer advances time between frames so they render opaque.
+- **aria2** reports a tiny metadata transfer first; totals under 256 KiB are ignored to avoid a fake "100%".
+- **yt-dlp on YouTube** needs Deno; HD needs ffmpeg to merge video+audio.
+- **Release exe in use**: `build.cjs` fails with EPERM if ByteBoost is running.
+- Apps opened from the macOS Dock / Linux menu don't get the shell PATH; `video::find` also
+  searches Homebrew, `~/.local/bin`, `~/.deno/bin` and the WinGet folders.
+
+---
+
+## 9. Naming leftovers
+
+The app was renamed twice. User-visible text says **ByteBoost** everywhere, but these internal
+names remain on purpose (renaming them would break existing installs or caches):
+the Cargo package `parcel-downloads`, `extension/parcel.js`, env vars `PARCEL_DEMO` /
+`PARCEL_PAGE` (preview renderer), the `struct Parcel` in `main.rs`.
+Old data folders `ParcelDownloads` and `GrabbitIDM` are migrated to `ByteBoost` on first run.

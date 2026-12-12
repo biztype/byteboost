@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <title>ByteBoost</title>
+  <mask id="eye"><rect width="512" height="512" fill="#fff"/><circle cx="367.0" cy="347.0" r="7.0" fill="#000"/></mask>
+  <g mask="url(#eye)">
+    <path d="M285.0 83.0 C307.0 159.0 333.0 235.0 363.0 305.0 L311.0 325.0 C295.0 245.0 285.0 165.0 285.0 83.0 Z" fill="#618BFF"/>
+    <path d="M93.0 139.0 C167.0 209.0 247.0 271.0 327.0 319.0 L287.0 365.0 C217.0 305.0 147.0 235.0 93.0 139.0 Z" fill="#2563EB"/>
+    <path d="M245.0 365.0 L327.0 303.0 C349.0 307.0 369.0 319.0 383.0 337.0 C393.0 349.0 397.0 363.0 397.0 377.0 C403.0 393.0 411.0 411.0 419.0 429.0 C405.0 425.0 391.0 417.0 381.0 409.0 C339.0 407.0 289.0 391.0 245.0 365.0 Z" fill="#2563EB" stroke="#FFFFFF" stroke-width="16" stroke-linejoin="round" paint-order="stroke"/>
+  </g>
+</svg>
