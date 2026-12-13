@@ -85,10 +85,11 @@ fn save_picture(path: &Path, picture: &egui::ColorImage) -> image::ImageResult<(
 
 /// The title-bar and taskbar icon, decoded from the bundled PNG.
 fn window_icon() -> Option<egui::IconData> {
-    let picture = image::load_from_memory_with_format(
-        include_bytes!("../assets/byteboost.png"),
-        image::ImageFormat::Png,
-    )
+    #[cfg(target_os = "macos")]
+    let bytes = include_bytes!("../assets/byteboost-macos.png");
+    #[cfg(not(target_os = "macos"))]
+    let bytes = include_bytes!("../assets/byteboost.png");
+    let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
     .ok()?
     .into_rgba8();
     Some(egui::IconData {

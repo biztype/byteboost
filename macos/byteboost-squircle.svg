@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>ByteBoost macOS squircle</title>
+  <defs>
+    <linearGradient id="wing" gradientUnits="userSpaceOnUse" x1="130" y1="456" x2="766" y2="138">
+      <stop stop-color="#222d44"/><stop offset=".19" stop-color="#24385d"/><stop offset=".44" stop-color="#16399e"/><stop offset=".72" stop-color="#0550ee"/><stop offset="1" stop-color="#0089f5"/>
+    </linearGradient>
+    <radialGradient id="glint" gradientUnits="userSpaceOnUse" cx="686" cy="262" r="250" gradientTransform="matrix(1 0 0 .62 0 100)">
+      <stop stop-color="#3bd6ff" stop-opacity=".67"/><stop offset="1" stop-color="#24b8ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="body" gradientUnits="userSpaceOnUse" x1="217" y1="657" x2="574" y2="378">
+      <stop stop-color="#1a202d"/><stop offset=".49" stop-color="#354053"/><stop offset="1" stop-color="#8399bf"/>
+    </linearGradient>
+    <linearGradient id="crown" gradientUnits="userSpaceOnUse" x1="514" y1="298" x2="696" y2="450">
+      <stop stop-color="#0050f8"/><stop offset=".54" stop-color="#2c9bfa"/><stop offset=".88" stop-color="#9cbeee"/><stop offset="1" stop-color="#d3e2f7"/>
+    </linearGradient>
+    <path id="upper-wing" d="M73 352 C73 323 94 301 126 301 H175 C211 301 235 286 254 259 L334 135 C354 103 384 84 422 84 H833 C842 84 845 92 840 102 L771 215 C748 247 718 263 669 263 H409 C365 263 335 282 306 319 L158 521 C151 530 143 535 132 535 H84 C77 535 73 531 73 523 Z"/>
+    <path id="lower-falcon" d="M141 644 L270 449 C287 424 312 409 344 409 H671 C665 389 652 375 627 373 C604 372 590 360 582 339 L475 306 L550 307 C608 307 648 324 675 356 C696 379 708 402 708 427 C708 441 705 452 699 463 C691 444 679 440 651 440 C601 439 565 461 529 509 L472 588 C445 623 418 644 376 644 Z"/>
+    <clipPath id="falcon-outline"><use href="#lower-falcon"/></clipPath>
+  </defs>
+  <path fill="#000" d="M728 100 C800 100 840 100 882 142 C924 184 924 224 924 296 V728 C924 800 924 840 882 882 C840 924 800 924 728 924 H296 C224 924 184 924 142 882 C100 840 100 800 100 728 V296 C100 224 100 184 142 142 C184 100 224 100 296 100 Z"/>
+  <g transform="translate(92.16 92.16) scale(.912695652173913) translate(2 95.5)">
+    <use href="#upper-wing" fill="url(#wing)"/>
+    <use href="#upper-wing" fill="url(#glint)"/>
+    <use href="#lower-falcon" fill="url(#body)"/>
+    <path clip-path="url(#falcon-outline)" fill="url(#crown)" d="M460 298 H725 V468 H702 C699 437 687 420 671 409 L649 391 L593 375 Z"/>
+  </g>
+</svg>

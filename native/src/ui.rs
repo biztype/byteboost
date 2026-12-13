@@ -4046,9 +4046,13 @@ fn status_pill(painter: &egui::Painter, anchor: Pos2, label: &str, tone: Color32
     painter.galley(Pos2::new(pill.left() + 18.0, pill.center().y - galley.size().y / 2.0), galley, ink);
 }
 
-/// The falcon logo (drawn by tools/make_logo.py) as a texture for the sidebar.
+/// The platform's falcon logo as a texture for the sidebar.
 fn load_logo(context: &egui::Context) -> egui::TextureHandle {
-    let image = image::load_from_memory_with_format(include_bytes!("../assets/byteboost-64.png"), image::ImageFormat::Png)
+    #[cfg(target_os = "macos")]
+    let bytes = include_bytes!("../assets/byteboost-macos-64.png");
+    #[cfg(not(target_os = "macos"))]
+    let bytes = include_bytes!("../assets/byteboost-64.png");
+    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .map(|picture| {
             let picture = picture.into_rgba8();
             egui::ColorImage::from_rgba_unmultiplied([picture.width() as usize, picture.height() as usize], picture.as_raw())
