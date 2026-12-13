@@ -16,12 +16,13 @@ when they are needed.
 
 ## Downloads
 
-Download ByteBoost v1.0.0:
+Download ByteBoost v1.0.1:
 
-- [Windows 64-bit (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-1.0.0-windows-x64.zip)
-- [Linux 64-bit (.tar.gz)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-1.0.0-linux-x86_64.tar.gz)
-- [macOS (.dmg)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-1.0.0-macos.dmg)
-- [Browser extension (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.0/ByteBoost-extension-1.0.0.zip)
+- [Windows installer (.exe)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-Setup.exe)
+- [Windows portable app (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-windows-x64.zip)
+- [Linux 64-bit (.tar.gz)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-linux-x86_64.tar.gz)
+- [macOS (.dmg)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-macos.dmg)
+- [Browser extension (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-extension-1.0.1.zip)
 
 See the [GitHub Releases page](https://github.com/biztype/download-manager/releases) for checksums and future versions.
 

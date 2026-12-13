@@ -96,7 +96,7 @@ pub fn check(api: &str, repository: &str, current: &str) -> Result<Option<Releas
 fn asset_for_this_system(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     if cfg!(windows) {
-        name.ends_with(".exe")
+        name == "byteboost.exe"
     } else {
         name.contains("linux") && name.contains(std::env::consts::ARCH) && !name.ends_with(".tar.gz") && !name.ends_with(".zip")
     }
@@ -224,7 +224,7 @@ mod tests {
                 let n = stream.read(&mut buffer).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buffer[..n]).to_string();
                 let body = if request.contains("/repos/me/byteboost/releases/latest") {
-                    r#"{"tag_name":"v0.3.0","body":"Faster","html_url":"https://github.com/me/byteboost/releases/v0.3.0","assets":[{"name":"ByteBoost-1.0.0-linux-x86_64.tar.gz","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.0-linux-x86_64.tar.gz"},{"name":"ByteBoost.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost.exe"},{"name":"ByteBoost-linux-x86_64","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-linux-x86_64"}]}"#
+                    r#"{"tag_name":"v0.3.0","body":"Faster","html_url":"https://github.com/me/byteboost/releases/v0.3.0","assets":[{"name":"ByteBoost-1.0.1-Setup.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.1-Setup.exe"},{"name":"ByteBoost-1.0.0-linux-x86_64.tar.gz","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.0-linux-x86_64.tar.gz"},{"name":"ByteBoost.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost.exe"},{"name":"ByteBoost-linux-x86_64","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-linux-x86_64"}]}"#
                 } else {
                     ""
                 };

@@ -13,7 +13,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 
 | | |
 |---|---|
-| Version | 1.0.0 (`native/Cargo.toml`) |
+| Version | 1.0.1 (`native/Cargo.toml`) |
 | Language | Rust (2021 edition), single native executable, no runtime needed |
 | UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
 | Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |

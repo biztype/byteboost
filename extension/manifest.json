@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ByteBoost",
   "short_name": "ByteBoost",
-  "version": "0.1.0",
+  "version": "1.0.1",
   "description": "Send downloads and videos (YouTube, Instagram, Pinterest, streams on any site) to the ByteBoost app.",
   "icons": {
     "16": "icons/16.png",
