@@ -4141,7 +4141,7 @@ fn bar_tone(state: State) -> Color32 {
 /// One line on whether YouTube links can be downloaded, and what to install if not.
 fn video_tools_status(tools: &crate::video::Tools) -> (Color32, String) {
     match (&tools.ytdlp, &tools.ffmpeg) {
-        (None, _) => (BAD(), if cfg!(windows) { "Needs yt-dlp. Install it once in a terminal with: winget install yt-dlp" } else if cfg!(target_os = "macos") { "Needs yt-dlp. Install it with Homebrew: brew install yt-dlp" } else { "Needs yt-dlp. Install it with: pipx install yt-dlp (or your package manager)" }.into()),
+        (None, _) => (BAD(), format!("Needs yt-dlp. Install it with: {}", crate::video::yt_dlp_install_hint())),
         (Some(_), None) => (
             WARN(),
             if cfg!(windows) { "Uses yt-dlp. ffmpeg was not found, so HD videos fall back to a lower-quality single file (winget install ffmpeg)." } else if cfg!(target_os = "macos") { "Uses yt-dlp. ffmpeg was not found, so HD videos fall back to a lower-quality single file (brew install ffmpeg)." } else { "Uses yt-dlp. ffmpeg was not found, so HD videos fall back to a lower-quality single file (sudo apt install ffmpeg)." }.into(),

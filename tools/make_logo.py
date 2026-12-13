@@ -176,8 +176,10 @@ def main():
     frames[-1].save(out / "byteboost.ico", sizes=[(s, s) for s in sizes], append_images=frames[:-1])
     ext = out / "extension-icons"
     ext.mkdir(exist_ok=True)
-    for s in (16, 32, 48, 128):
-        render(s).save(ext / f"{s}.png")
+    extension_master = Path(__file__).resolve().parents[1] / "macos" / "byteboost-squircle-1024.png"
+    with Image.open(extension_master) as icon:
+        for s in (16, 32, 48, 128):
+            icon.resize((s, s), Image.Resampling.LANCZOS).save(ext / f"{s}.png")
     # Review sheet: tiles on dark and light, plus the bare teal mark on white.
     sheet = Image.new("RGBA", (900, 300), (14, 16, 18, 255))
     ImageDraw.Draw(sheet).rectangle([0, 150, 900, 300], fill=(244, 246, 248, 255))
