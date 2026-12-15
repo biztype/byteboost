@@ -31,9 +31,9 @@ cp -R extension "$app/Contents/Resources/extension"
 iconset="$out/ByteBoost.iconset"
 mkdir -p "$iconset"
 for size in 16 32 128 256 512; do
-  sips -z $size $size macos/byteboost-1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+  sips -z $size $size macos/byteboost-squircle-1024.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
   double=$((size * 2))
-  sips -z $double $double macos/byteboost-1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+  sips -z $double $double macos/byteboost-squircle-1024.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$app/Contents/Resources/ByteBoost.icns"
 rm -rf "$iconset"

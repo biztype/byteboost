@@ -1,17 +1,22 @@
 ByteBoost browser extension: how to install
 ============================================
 
-Keep ByteBoost running on this PC; the extension sends downloads to it.
+Keep ByteBoost running on the same computer; the extension hands downloads
+to the local desktop app.
 
-Chrome, Edge, Brave, Opera or Vivaldi
-  1. Open the extensions page:
-       Chrome   chrome://extensions
-       Edge     edge://extensions
-       Brave    brave://extensions
-       Opera    opera://extensions
-       Vivaldi  vivaldi://extensions
-  2. Turn on Developer mode.
-  3. Click "Load unpacked" and choose this "extension" folder.
+On macOS, the extension is bundled in ByteBoost.app under Contents/Resources/extension.
+In Finder, right-click the installed app and choose Show Package Contents
+to find it. Choose the folder that contains manifest.json, not a ZIP file.
+
+Chromium-based browsers
+  1. Open the browser menu and go to Extensions > Manage extensions.
+  2. Turn on Developer mode on the extensions page.
+  3. Choose Load unpacked and select the folder that contains manifest.json.
+  4. Open the Extensions menu and pin ByteBoost to the toolbar if desired.
+
+Site access: ByteBoost requests access to all sites for download detection.
+For downloads that require sign-in, it can send the target site's cookies
+to the local desktop app. Enable it only where you want that access.
 
 Firefox (version 128 or newer)
   For a quick try (removed when Firefox restarts):
