@@ -52,6 +52,8 @@ Build commands:
 | macOS | `sh macos/build.sh` |
 
 For browser-extension installation, see [`extension/INSTALL.txt`](./extension/INSTALL.txt).
+For the Homebrew tools and troubleshooting missing yt-dlp on Mac, see the
+[macOS setup guide](./macos/README.txt).
 
 ## Project documentation
 

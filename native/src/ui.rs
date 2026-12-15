@@ -4046,9 +4046,13 @@ fn status_pill(painter: &egui::Painter, anchor: Pos2, label: &str, tone: Color32
     painter.galley(Pos2::new(pill.left() + 18.0, pill.center().y - galley.size().y / 2.0), galley, ink);
 }
 
-/// The falcon logo (drawn by tools/make_logo.py) as a texture for the sidebar.
+/// The platform's falcon logo as a texture for the sidebar.
 fn load_logo(context: &egui::Context) -> egui::TextureHandle {
-    let image = image::load_from_memory_with_format(include_bytes!("../assets/byteboost-64.png"), image::ImageFormat::Png)
+    #[cfg(target_os = "macos")]
+    let bytes = include_bytes!("../assets/byteboost-macos-64.png");
+    #[cfg(not(target_os = "macos"))]
+    let bytes = include_bytes!("../assets/byteboost-64.png");
+    let image = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
         .map(|picture| {
             let picture = picture.into_rgba8();
             egui::ColorImage::from_rgba_unmultiplied([picture.width() as usize, picture.height() as usize], picture.as_raw())
@@ -4137,7 +4141,7 @@ fn bar_tone(state: State) -> Color32 {
 /// One line on whether YouTube links can be downloaded, and what to install if not.
 fn video_tools_status(tools: &crate::video::Tools) -> (Color32, String) {
     match (&tools.ytdlp, &tools.ffmpeg) {
-        (None, _) => (BAD(), if cfg!(windows) { "Needs yt-dlp. Install it once in a terminal with: winget install yt-dlp" } else if cfg!(target_os = "macos") { "Needs yt-dlp. Install it with Homebrew: brew install yt-dlp" } else { "Needs yt-dlp. Install it with: pipx install yt-dlp (or your package manager)" }.into()),
+        (None, _) => (BAD(), format!("Needs yt-dlp. Install it with: {}", crate::video::yt_dlp_install_hint())),
         (Some(_), None) => (
             WARN(),
             if cfg!(windows) { "Uses yt-dlp. ffmpeg was not found, so HD videos fall back to a lower-quality single file (winget install ffmpeg)." } else if cfg!(target_os = "macos") { "Uses yt-dlp. ffmpeg was not found, so HD videos fall back to a lower-quality single file (brew install ffmpeg)." } else { "Uses yt-dlp. ffmpeg was not found, so HD videos fall back to a lower-quality single file (sudo apt install ffmpeg)." }.into(),

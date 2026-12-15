@@ -302,12 +302,24 @@ pub fn classify(message: &str) -> TransferError {
     }
 }
 
+/// The supported install suggestion for the running desktop platform.
+pub fn yt_dlp_install_hint() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "brew install yt-dlp"
+    } else if cfg!(target_os = "windows") {
+        "winget install yt-dlp"
+    } else {
+        "pipx install yt-dlp"
+    }
+}
+
 /// Downloads one video with yt-dlp, reporting progress until it finishes or is paused.
 pub fn run(job: &Download, tools: &Tools, limit_kib: u64, proxy: &str, progress: Arc<Progress>) -> Result<PathBuf, TransferError> {
     let Some(ytdlp) = &tools.ytdlp else {
-        return Err(TransferError::Rejected(
-            "Video downloads need yt-dlp. Install it with \"winget install yt-dlp\", then resume this task.".into(),
-        ));
+        return Err(TransferError::Rejected(format!(
+            "Video downloads need yt-dlp. Install it with \"{}\", then retry this download.",
+            yt_dlp_install_hint()
+        )));
     };
     std::fs::create_dir_all(&job.folder)?;
     progress.resumable.store(true, Relaxed);
@@ -572,7 +584,14 @@ mod tests {
     fn explains_how_to_get_ytdlp_when_missing() {
         let folder = tempfile::tempdir().unwrap();
         let error = run(&job(folder.path(), ""), &Tools::default(), 0, "", Arc::new(Progress::new())).unwrap_err();
-        assert!(matches!(error, TransferError::Rejected(message) if message.contains("winget install yt-dlp")));
+        let expected = if cfg!(target_os = "macos") {
+            "brew install yt-dlp"
+        } else if cfg!(target_os = "windows") {
+            "winget install yt-dlp"
+        } else {
+            "pipx install yt-dlp"
+        };
+        assert!(matches!(error, TransferError::Rejected(message) if message.contains(expected)));
     }
 
     /// Runs a stand-in for yt-dlp that prints progress for two streams and saves a file.
