@@ -59,6 +59,19 @@ async function init() {
 
   showStatus();
   showMedia();
+  offerButtonBack();
+}
+
+/** After the × on a video: one click here brings its button back. */
+async function offerButtonBack() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab) return;
+  const reply = await chrome.tabs.sendMessage(tab.id, { type: 'byteboost-hidden' }).catch(() => null);
+  $('showAgain').hidden = !reply?.hidden;
+  $('showAgain').onclick = async () => {
+    await chrome.tabs.sendMessage(tab.id, { type: 'byteboost-show' }).catch(() => {});
+    $('showAgain').hidden = true;
+  };
 }
 
 function sizeText(bytes) {
