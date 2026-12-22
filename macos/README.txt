@@ -21,7 +21,7 @@ Homebrew locations even when opened from the Dock. After installing a
 missing tool, choose Retry on the failed download. No restart is needed.
 WinGet is a Windows package manager; do not use it on macOS.
 
-Browser extension: in Finder, right-click the installed ByteBoost app,
+Browser extension: click "Add to browser" in ByteBoost. Or in Finder, right-click the installed ByteBoost app,
 then choose Show Package Contents > Contents > Resources > extension.
 Follow INSTALL.txt in that folder for Comet and other supported browsers.
 Keep the desktop app running. Safari isn't supported.

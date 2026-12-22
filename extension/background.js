@@ -1,11 +1,12 @@
 // Catches browser downloads and right-click requests and sends them to Parcel.
 import { forget, mediaFor, mediaFrom, remember, saveName } from './media.js';
-import { extensionOf, loadSettings, sendToParcel } from './parcel.js';
+import { extensionOf, loadSettings, ping, sendToParcel } from './parcel.js';
 
 const MENU = {
   link: 'parcel-link',
   media: 'parcel-media',
   page: 'parcel-page',
+  show: 'byteboost-show',
 };
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -13,11 +14,14 @@ chrome.runtime.onInstalled.addListener(() => {
     chrome.contextMenus.create({ id: MENU.link, title: 'Download with ByteBoost', contexts: ['link'] });
     chrome.contextMenus.create({ id: MENU.media, title: 'Download this with ByteBoost', contexts: ['video', 'audio', 'image'] });
     chrome.contextMenus.create({ id: MENU.page, title: 'Download all links with ByteBoost', contexts: ['page'] });
+    chrome.contextMenus.create({ id: MENU.show, title: 'Show the video download button again', contexts: ['page', 'video', 'audio'] });
   });
   refreshBadge();
 });
 
 chrome.runtime.onStartup.addListener(refreshBadge);
+// Say hello whenever this worker starts, so the app can show "Installed" for this browser.
+ping();
 chrome.storage.onChanged.addListener(refreshBadge);
 
 async function refreshBadge() {
@@ -71,7 +75,11 @@ async function linksOnPage(tabId) {
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     const referrer = info.pageUrl || tab?.url || '';
-    if (info.menuItemId === MENU.link) {
+    if (info.menuItemId === MENU.show && tab?.id !== undefined) {
+      // Also turns the button back on if it was switched off in the popup.
+      await chrome.storage.local.set({ videoButton: true });
+      await chrome.tabs.sendMessage(tab.id, { type: 'byteboost-show' }).catch(() => {});
+    } else if (info.menuItemId === MENU.link) {
       await sendToParcel([info.linkUrl], { referrer });
     } else if (info.menuItemId === MENU.media) {
       await sendToParcel([info.srcUrl], { referrer });

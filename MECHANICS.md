@@ -13,7 +13,7 @@
 
 ## Estimates and implementation choices
 
-- The maximum connection setting was visible at `0x730cbc`, but the recovered references did not establish its default. Parcel uses eight connections by default and allows one to sixteen.
+- The maximum connection setting was visible at `0x730cbc`, but the recovered references did not establish its default. Parcel uses eight connections by default and allows one to 32.
 - The simultaneous-file setting was present in `0x529a90`, but no verified factory value was recovered from the scheduler loading and queue routines. Parcel uses two active queue transfers by default.
 - The original creates or resumes file parts. Its split threshold and segment allocation formula are unverified. Parcel uses `min(max(1, floor(file size / 256 KiB)), configured connections)` parts, divides the file evenly, and adds any remainder to the last part. It preserves the previous partition on a safe resume.
 - The original's scheduling loop was not established from the settings routines. Parcel checks the local clock while the window is open and dispatches each configured start or stop once in the matching minute.

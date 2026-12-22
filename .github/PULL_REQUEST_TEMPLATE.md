@@ -5,6 +5,7 @@
 ## Validation
 
 - [ ] `cargo test --manifest-path native/Cargo.toml --locked`
+- [ ] `node tools/check_release.cjs`
 - [ ] Tested relevant behavior manually (if applicable)
 - [ ] Updated documentation (if needed)
 

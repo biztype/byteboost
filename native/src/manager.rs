@@ -330,8 +330,8 @@ impl Manager {
                 let outcome = if crate::torrent::is_torrent(&job.url) {
                     crate::torrent::run(&job, crate::torrent::find_aria2().as_deref(), limit_kib, &proxy, worker_progress)
                 } else if crate::video::is_video_page(&job.url) {
-                    let tools = crate::video::find_tools();
-                    crate::video::run(&job, &tools, limit_kib, &proxy, worker_progress)
+                    crate::video::ready_tools(&proxy, &worker_progress)
+                        .and_then(|tools| crate::video::run(&job, &tools, limit_kib, &proxy, worker_progress))
                 } else {
                     transfer::run(&job, &storage, connections, worker_progress, limit, worker_own_limit, &network)
                 };
