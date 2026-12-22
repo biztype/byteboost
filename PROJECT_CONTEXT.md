@@ -13,7 +13,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 
 | | |
 |---|---|
-| Version | 1.0.1 (`native/Cargo.toml`) |
+| Version | 1.0.2 (`native/Cargo.toml`) |
 | Language | Rust (2021 edition), single native executable, no runtime needed |
 | UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
 | Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |
@@ -62,9 +62,11 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 │     ├─ transfer_tests.rs    Engine tests against a local fake HTTP server
 │     ├─ model.rs             Data types (Download, Settings, Library...), storage folder, helpers
 │     ├─ video.rs             yt-dlp integration and tool lookup (`find`)
+│     ├─ ytdlp_setup.rs       Windows: fetches yt-dlp when missing, checked against its SHA-256
 │     ├─ torrent.rs           aria2 integration
 │     ├─ mega.rs              MEGA links: API, AES decryption, integrity check
 │     ├─ bridge.rs            Local HTTP bridge for the browser extension (127.0.0.1:52817)
+│     ├─ browsers.rs          Finds installed browsers for the "Add to browser" window
 │     ├─ remote.rs            Phone remote web server (0.0.0.0:52818) with code pairing
 │     ├─ grabber.rs           Site grabber (link extraction and same-host crawl)
 │     ├─ checksum.rs          Hashing (MD5 hand-written, SHA via ring)
@@ -79,12 +81,17 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 ├─ linux/                     build.sh, install.sh, .desktop entry, README
 ├─ macos/                     build.sh (universal .app + .dmg, signing), Info.plist, icon, README
 ├─ release/README.txt         README shipped inside the Windows zip
-├─ tools/make_logo.py         Generates every logo/icon size from one vector definition
-├─ .github/workflows/release.yml  CI: builds all three systems on a `v*` tag, makes a GitHub release
+├─ tools/make_logo.py         Draws the logo everywhere it is used: icons, setup window, browser buttons, phone page
+├─ tools/check_release.cjs    Checks versions, document links and extension code; `--set 1.2.3` bumps the version
+├─ installer/                 Windows setup file (Inno Setup): ByteBoost.iss, build.ps1
+├─ .github/workflows/ci.yml   Tests on all three systems, project checks, weekly check of public links
+├─ .github/workflows/release.yml  Builds all three systems on a `v*` tag, makes a GitHub release
 ├─ .github/CONTRIBUTING.md    Contribution guidelines
 ├─ .github/SECURITY.md        Security reporting policy
 ├─ MECHANICS.md               Download-engine rules and the reasoning behind them
-├─ README.md                  Project overview and build instructions
+├─ README.md                  Public page: what it is, downloads, questions and answers
+├─ llms.txt                   Short facts about the project for AI assistants; keep it true to README.md
+├─ docs/images/               Pictures for README.md and the GitHub social preview
 └─ PROJECT_CONTEXT.md         This file
 ```
 
@@ -121,9 +128,15 @@ On the original Windows PC there is a portable toolchain: `.tooling\cargo-local.
 If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before `node build.cjs`.
 
 ### Releasing a new version
-1. Bump `version` in `native/Cargo.toml` (and run any build so `Cargo.lock` updates).
-2. Commit, tag `vX.Y.Z`, push the tag. CI builds and publishes the GitHub release.
-3. The app's auto-update reads `releases/latest` of the repo set in Options → Updates.
+1. Run `node tools/check_release.cjs --set X.Y.Z`. It writes the version everywhere it is repeated.
+2. Commit, tag `vX.Y.Z`, push the tag. The workflow refuses a tag that doesn't match the version.
+3. Wait for the Release workflow to turn green. Nothing is published unless all three systems
+   build, so a failure leaves the previous release, and the README links, working. If GitHub had
+   no free machine ("not acquired by Runner"), open the run and choose Re-run failed jobs.
+4. README links use `releases/latest/download/<name without version>`; the workflow publishes
+   those copies and then checks that every link opens. Never link to a fixed version.
+5. The app's auto-update reads `releases/latest` of `biztype/download-manager`, or of the repo set
+   in Options → Updates, and checks the file against the SHA-256 GitHub lists for it.
    Windows picks the `.exe` asset, Linux `ByteBoost-linux-x86_64`, macOS opens the release page.
 
 ---
@@ -182,7 +195,7 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 ## 6. Tests
 
-- `cargo test` runs ~53 tests on Windows (~51 on Linux): the engine against a fake HTTP server
+- `cargo test` runs about 60 tests: the engine against a fake HTTP server
   (ranges, resume, If-Range, mirrors, headers, rate limits), manager retries and events, parsers
   for yt-dlp / aria2 / Defender / ClamAV output, update checks, patterns, UI stability.
 - Ignored tests need the network or real tools: real torrent, real Defender scan, real MEGA link (`MEGA_TEST_LINK`), preview render.
@@ -194,7 +207,7 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 | Platform | State |
 |---|---|
-| Windows 10/11 | Released build 1.0.0. Tested end to end (downloads, YouTube, Instagram, Pinterest, HLS, torrent pause/resume, Defender scan, single instance). |
+| Windows 10/11 | Tested end to end (downloads, YouTube, Instagram, Pinterest, HLS, torrent pause/resume, Defender scan, single instance). |
 | Linux x86_64 | Builds and runs (tested in Debian under a virtual display, installer tested). Not yet tried on a real desktop (notifications, Wayland, ClamAV). |
 | macOS | Code compiles for Apple silicon and Intel; app/dmg must be built on a Mac or by CI. Not run on a real Mac yet. |
 | MEGA links | Built in (`mega.rs`): decryption, integrity check, folders and quota wait are unit-tested and MEGA's live API format was checked, but no real MEGA file has been downloaded end to end yet. Test with `MEGA_TEST_LINK` before release. |
@@ -202,8 +215,9 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 ### Known gaps / ideas
 - **Code signing**: Windows (SmartScreen warning) and macOS (Gatekeeper) builds are unsigned.
-- No installer on Windows (portable zip). An MSI/Inno Setup installer is a possible next step.
+- The Windows installer (`installer/ByteBoost.iss`, built by `installer/build.ps1` after `node build.cjs`) is unsigned.
 - macOS uses ByteBoost's own window buttons (right side) instead of the native traffic lights.
+- Auto-update replaces the program only, not the `extension` folder beside it; the setup file updates both.
 - Magnet-link and `.torrent` file association is set on Linux only.
 
 ---

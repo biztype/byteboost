@@ -5,8 +5,9 @@ A fast download manager for Windows 10 and 11.
 
 Getting started
   For a standard installation, download and run ByteBoost-<version>-Setup.exe
-  from the GitHub release. The installer adds ByteBoost to your Start menu and
-  can optionally add a desktop shortcut. It installs for your Windows account
+  from the GitHub release. The installer adds ByteBoost to your Start menu
+  and, unless you untick them, a desktop shortcut and a minimized start when
+  you sign in, so the browser button always works. It installs for your Windows account
   and does not require administrator permission.
 
   ByteBoost keeps its settings and download list in:
@@ -17,12 +18,12 @@ Getting started
 
 Browser extension
   The "extension" folder works in Chrome, Edge, Brave, Opera, Vivaldi and
-  Firefox. extension\INSTALL.txt has the steps for each browser.
+  Firefox. Click "Add to browser" in the app, or see extension\INSTALL.txt.
 
 Videos and torrents (optional)
   YouTube, Instagram and other video sites use yt-dlp; torrents and magnet
-  links use aria2. ByteBoost shows how to get them in Options if they're missing:
-    winget install yt-dlp.yt-dlp
+  links use aria2. ByteBoost gets yt-dlp by itself with your first video. Options
+  shows how to get the others if they're missing:
     winget install DenoLand.Deno      (needed for YouTube)
     winget install Gyan.FFmpeg        (for HD videos)
     winget install aria2.aria2        (for torrents)

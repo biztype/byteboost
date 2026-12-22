@@ -1,32 +1,108 @@
-# ByteBoost
+<p align="center">
+  <img src="native/assets/byteboost.png" alt="ByteBoost logo" width="112" height="112">
+</p>
 
-ByteBoost is a desktop download manager for Windows and Linux, with macOS
-support in the source and a companion browser extension.
+<h1 align="center">ByteBoost: free, open-source download manager</h1>
+
+<p align="center">
+  <a href="https://github.com/biztype/download-manager/releases/latest"><img src="https://img.shields.io/github/v/release/biztype/download-manager?label=release" alt="Latest release"></a>
+  <a href="https://github.com/biztype/download-manager/actions/workflows/ci.yml"><img src="https://github.com/biztype/download-manager/actions/workflows/ci.yml/badge.svg?branch=main" alt="Test status"></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-2563eb" alt="Windows, Linux and macOS">
+</p>
+
+**ByteBoost is a free, open-source download manager for Windows, Linux and macOS.** It splits
+files into parts to download them faster, resumes interrupted downloads, and takes over downloads
+from Chrome, Edge, Brave and other browsers. It also handles video sites, torrents and MEGA links.
+It is written in Rust and has no ads and no account.
+
+[**Download**](#download) · [Features](#features) · [Questions](#questions-and-answers) · [Contribute](#contribute)
+
+![ByteBoost main window with downloads, speed, tasks and data used](docs/images/byteboost-downloads.png)
+
+## Download
+
+These links always give you the latest version:
+
+| System | File |
+| --- | --- |
+| Windows 10 and 11 | [Installer (.exe)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-Setup.exe) or [portable app (.zip)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-windows-x64.zip) |
+| Linux, 64-bit | [Archive (.tar.gz)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-linux-x86_64.tar.gz), then run `./install.sh` |
+| macOS 11 or newer | [Disk image (.dmg)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-macos.dmg) for Apple silicon and Intel |
+| Browser extension | Included with the app. Also as a [.zip](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-extension.zip) |
+
+Checksums, release notes and older versions are on the [releases page](https://github.com/biztype/download-manager/releases).
+The builds are not signed yet, so Windows or macOS may warn you the first time. See the
+[Windows](./release/README.txt), [Linux](./linux/README.txt) and [macOS](./macos/README.txt) notes.
+
+**Add it to your browser:** open ByteBoost and click **Add to browser** in the sidebar.
+
+![Choosing a browser to add ByteBoost to](docs/images/add-to-browser.png)
 
 ## Features
 
-- Split downloads into parallel parts, resume interrupted transfers, and retry failures.
-- Organize downloads into queues and schedules, with speed limits and priorities.
-- Hand browser downloads to the desktop app through the companion extension.
-- Use optional `yt-dlp` for supported video sites and `aria2` for torrents.
-- Download MEGA public files and folders while respecting MEGA transfer limits.
+- **Faster downloads:** splits a file into up to 32 parts and can use several mirrors.
+- **Resume and retry:** continues after a lost connection, pause or restart when the server allows it.
+- **Browser extension:** catches downloads and shows a small button on videos.
+- **Video sites:** YouTube, Instagram, Pinterest, TikTok and more, through [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+- **Torrents and magnet links:** through [aria2](https://aria2.github.io).
+- **MEGA links:** public files and folders, respecting MEGA's transfer limits.
+- **Queues and schedules:** set start and stop times, priorities and speed limits.
+- **Site grabber and batch links:** list a site's files, or use patterns like `file[01-20].zip`.
+- **Safety checks:** MD5 and SHA checksums, and virus scans with Windows Defender or ClamAV.
+- **Phone remote:** send links from your phone over your home Wi-Fi (off by default).
 
-Optional tools such as `yt-dlp`, Deno, FFmpeg, and `aria2` are not bundled; the app explains
-when they are needed.
+On Windows, ByteBoost fetches `yt-dlp` from its official releases the first time a video needs it.
+Other optional tools (Deno, FFmpeg, `aria2`, and `yt-dlp` on Linux and macOS) are not bundled; the
+app explains when they are needed.
 
-## Downloads
+## Questions and answers
 
-Download ByteBoost v1.0.1:
+### Is ByteBoost free?
 
-- [Windows installer (.exe)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-Setup.exe)
-- [Windows portable app (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-windows-x64.zip)
-- [Linux 64-bit (.tar.gz)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-linux-x86_64.tar.gz)
-- [macOS (.dmg)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-1.0.1-macos.dmg)
-- [Browser extension (.zip)](https://github.com/biztype/download-manager/releases/download/v1.0.1/ByteBoost-extension-1.0.1.zip)
+Yes. It is free to use, has no ads, and its source code is open under the MIT License.
 
-See the [GitHub Releases page](https://github.com/biztype/download-manager/releases) for checksums and future versions.
+### Is ByteBoost an alternative to Internet Download Manager (IDM)?
 
-## Build and test
+Yes. It covers the same main jobs: faster downloads in parts, resuming, queues, schedules and
+catching browser downloads. Unlike IDM, it is open source and also runs on Linux and macOS.
+ByteBoost is not connected to IDM or its makers.
+
+### Which browsers does it work with?
+
+Chrome, Edge and Brave are tested. Opera, Vivaldi and Firefox should work but need more testing.
+Firefox needs a few extra steps, explained in [`extension/INSTALL.txt`](./extension/INSTALL.txt).
+Safari is not supported.
+
+### Can it download videos?
+
+Yes, from sites that yt-dlp supports, and from many HLS and DASH streams. Copy-protected (DRM)
+services such as Netflix do not work. Download only what you have the right to download.
+
+### Does it collect my data?
+
+ByteBoost has no analytics and no account. Your download list and settings stay on your computer.
+The extension talks only to the app on the same computer. Once a week the app checks GitHub for
+new versions of itself and yt-dlp; you can turn that off in Settings.
+
+### How ready is it on Linux and macOS?
+
+Windows is the most tested. Linux and macOS have had less real-world use, so
+[reports from those systems](https://github.com/biztype/download-manager/issues) help a lot.
+
+## Contribute
+
+You don't need to be a Rust expert. Useful ways to help:
+
+- Try it on Linux, macOS, Firefox, Opera or Vivaldi and report what happens.
+- Report a site or file that does not download.
+- Improve the documents or the browser extension (plain JavaScript).
+- Pick something from the [ideas list](./.github/CONTRIBUTING.md#ideas-to-start-with).
+
+Start with the [contributing guide](./.github/CONTRIBUTING.md). If ByteBoost is useful to you, a
+star helps other people find it.
+
+## Build from source
 
 Install Rust stable (1.89 or newer) and Node.js 18 or newer. Platform-specific build
 requirements are listed in [PROJECT_CONTEXT.md](./PROJECT_CONTEXT.md).
@@ -43,15 +119,20 @@ Run the test suite:
 cargo test --manifest-path native/Cargo.toml --locked
 ```
 
+Check versions, document links and the extension's code:
+
+```sh
+node tools/check_release.cjs
+```
+
 Build commands:
 
 | Platform | Command |
 | --- | --- |
-| Windows | `node build.cjs` |
+| Windows | `node build.cjs`, then `installer/build.ps1` for the setup file (needs Inno Setup 6) |
 | Linux | `sh linux/build.sh` |
 | macOS | `sh macos/build.sh` |
 
-For browser-extension installation, see [`extension/INSTALL.txt`](./extension/INSTALL.txt).
 For the Homebrew tools and troubleshooting missing yt-dlp on Mac, see the
 [macOS setup guide](./macos/README.txt).
 
