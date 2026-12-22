@@ -1,0 +1,21 @@
+# ByteBoost
+
+> ByteBoost is a free, open-source (MIT) download manager for Windows, Linux and macOS, written in Rust, with a browser extension for Chrome, Edge, Brave and other browsers. It is an open-source alternative to Internet Download Manager (IDM) and is not connected to it.
+
+- Downloads files in up to 32 parts, resumes interrupted downloads, and supports queues, schedules, mirrors, priorities and speed limits.
+- Downloads from video sites through yt-dlp, torrents and magnet links through aria2, and public MEGA links.
+- No ads, no account, no analytics. The extension talks only to the app on the same computer.
+- Does not download copy-protected (DRM) video. Safari is not supported.
+- Windows is the most tested system; Linux and macOS have had less real-world use. Builds are not code-signed yet.
+
+## Use it
+
+- [Latest release](https://github.com/biztype/download-manager/releases/latest): installers for every system
+- [README](https://github.com/biztype/download-manager/blob/main/README.md): features, downloads, questions and answers
+- [Browser extension setup](https://github.com/biztype/download-manager/blob/main/extension/INSTALL.txt): steps for each browser
+
+## Develop it
+
+- [Project context](https://github.com/biztype/download-manager/blob/main/PROJECT_CONTEXT.md): architecture, build, tests and release steps
+- [Contributing](https://github.com/biztype/download-manager/blob/main/.github/CONTRIBUTING.md): setup and ideas to start with
+- [Issues](https://github.com/biztype/download-manager/issues): bugs and feature requests
