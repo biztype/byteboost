@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod bridge;
+mod browsers;
 mod checksum;
 mod grabber;
 mod instance;
@@ -15,6 +16,7 @@ mod transfer;
 mod ui;
 mod update;
 mod video;
+mod ytdlp_setup;
 
 use eframe::egui;
 use std::path::{Path, PathBuf};
@@ -29,6 +31,8 @@ struct Capture {
 
 struct Parcel {
     desktop: ui::Desktop,
+    /// Frames left before a start with --minimized puts the window away.
+    minimize_in: Option<u8>,
     capture: Option<Capture>,
     _capture_storage: Option<tempfile::TempDir>,
 }
@@ -40,6 +44,18 @@ impl eframe::App for Parcel {
 
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.desktop.draw(context);
+        // eframe shows the window after its first frame, so wait for that.
+        match self.minimize_in {
+            Some(0) => {
+                context.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+                self.minimize_in = None;
+            }
+            Some(frames) => {
+                self.minimize_in = Some(frames - 1);
+                context.request_repaint();
+            }
+            None => {}
+        }
         if let Some(capture) = &mut self.capture {
             context.request_repaint_after(Duration::from_millis(16));
             capture.frames += 1;
@@ -113,18 +129,24 @@ fn main() {
 
 fn launch() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args_os().skip(1);
+    let mut minimized = false;
     let capture_file = match args.next() {
         None => None,
+        // Used when Windows starts ByteBoost at sign-in: ready for the browser, out of the way.
+        Some(flag) if flag == "--minimized" => {
+            minimized = true;
+            None
+        }
         Some(flag) if flag == "--screenshot" => {
             let path = args
                 .next()
                 .ok_or("Provide a PNG destination after --screenshot.")?;
             Some(std::path::absolute(path)?)
         }
-        Some(_) => return Err("Usage: parcel-downloads [--screenshot <file.png>]".into()),
+        Some(_) => return Err("Usage: parcel-downloads [--minimized | --screenshot <file.png>]".into()),
     };
     if args.next().is_some() {
-        return Err("Usage: parcel-downloads [--screenshot <file.png>]".into());
+        return Err("Usage: parcel-downloads [--minimized | --screenshot <file.png>]".into());
     }
     // Only one ByteBoost at a time: a second launch brings the open window forward.
     let _instance = if capture_file.is_none() {
@@ -199,6 +221,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
             });
             Ok(Box::new(Parcel {
                 desktop,
+                minimize_in: minimized.then_some(1),
                 capture,
                 _capture_storage: capture_storage,
             }))

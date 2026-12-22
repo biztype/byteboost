@@ -265,7 +265,7 @@ pub struct Settings {
     /// Let paired phones on the home network send links and control downloads.
     pub remote_enabled: bool,
     pub paired_phones: Vec<PairedPhone>,
-    /// GitHub repository ("owner/name") whose releases update ByteBoost; empty turns it off.
+    /// GitHub repository ("owner/name") whose releases update ByteBoost; empty means the official one.
     pub update_repo: String,
     /// Check for ByteBoost and yt-dlp updates once a week.
     pub auto_update: bool,
@@ -448,6 +448,9 @@ pub struct Library {
     pub daily: std::collections::BTreeMap<String, u64>,
     #[serde(default)]
     pub events: Vec<Event>,
+    /// Browsers the extension has connected from.
+    #[serde(default)]
+    pub extension_in: std::collections::BTreeSet<String>,
 }
 
 impl Default for Library {
@@ -459,6 +462,7 @@ impl Default for Library {
             queues: default_queues(),
             daily: Default::default(),
             events: Vec::new(),
+            extension_in: Default::default(),
         }
     }
 }

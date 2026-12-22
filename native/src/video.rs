@@ -132,6 +132,16 @@ pub fn find_tools() -> Tools {
     Tools { ytdlp: find("yt-dlp"), ffmpeg: find("ffmpeg"), deno: find("deno") }
 }
 
+/// The tools for a download that is starting; fetches yt-dlp first if it's missing and
+/// this system allows it.
+pub fn ready_tools(proxy: &str, progress: &Progress) -> Result<Tools, TransferError> {
+    let mut tools = find_tools();
+    if tools.ytdlp.is_none() && crate::ytdlp_setup::AVAILABLE {
+        tools.ytdlp = Some(crate::ytdlp_setup::install(proxy, progress)?);
+    }
+    Ok(tools)
+}
+
 pub fn find(name: &str) -> Option<PathBuf> {
     let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let mut places: Vec<PathBuf> = Vec::new();
@@ -167,6 +177,8 @@ pub fn find(name: &str) -> Option<PathBuf> {
             }
         }
     }
+    // Last, so a copy the person installed is preferred over the one ByteBoost fetched.
+    places.push(crate::ytdlp_setup::folder());
     places.into_iter().map(|dir| dir.join(&file)).find(|path| path.is_file())
 }
 
@@ -636,7 +648,7 @@ mod tests {
         task.url = url.clone();
         task.name = placeholder_name(&url);
         task.options.referer = std::env::var("PARCEL_REAL_REFERER").unwrap_or_default();
-        let tools = find_tools();
+        let tools = ready_tools("", &Progress::new()).unwrap();
         println!("site: {:?}\ntools: {tools:?}", site(&url));
         let watch = |progress: Arc<Progress>, stop_after: Option<u64>, done: Arc<std::sync::atomic::AtomicBool>| {
             std::thread::spawn(move || loop {

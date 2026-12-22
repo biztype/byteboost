@@ -319,6 +319,22 @@ struct SettingsDialog {
     tab: usize,
 }
 
+/// Adding the extension to a browser.
+struct BrowserDialog {
+    browsers: Vec<crate::browsers::Browser>,
+    /// The browser being set up, and since when.
+    picked: Option<(usize, i64)>,
+    folder: Option<PathBuf>,
+    folder_copied: bool,
+    error: Option<String>,
+}
+
+impl BrowserDialog {
+    fn new() -> Self {
+        Self { browsers: crate::browsers::installed(), picked: None, folder: extension_folder(), folder_copied: false, error: None }
+    }
+}
+
 /// Checking a finished file against a published checksum.
 struct ChecksumDialog {
     id: u64,
@@ -357,6 +373,7 @@ enum Dialog {
     Grabber(GrabberDialog),
     Checksum(ChecksumDialog),
     Settings(SettingsDialog),
+    Browser(BrowserDialog),
     /// Task id and whether to also delete the downloaded file.
     Remove(u64, bool),
     Queue(String, Option<String>),
@@ -390,7 +407,7 @@ pub struct Desktop {
     sampled: Instant,
     /// Saved connection ranges of stopped tasks, re-read from disk at most once a second.
     segment_cache: HashMap<u64, (Instant, Vec<Segment>)>,
-    /// The falcon logo shown in the sidebar.
+    /// The logo shown in the sidebar.
     logo: egui::TextureHandle,
     /// Windows notifications, and the time of the newest event already announced.
     notifier: Option<crate::notify::Notifier>,
@@ -468,11 +485,7 @@ impl Desktop {
                 Some(path) => crate::update::update_ytdlp(&path),
                 None => Err("yt-dlp isn't installed.".into()),
             };
-            let app = if repo.trim().is_empty() {
-                Err("Updates for ByteBoost itself aren't set up yet.".into())
-            } else {
-                crate::update::check("https://api.github.com", &repo, crate::model::VERSION)
-            };
+            let app = crate::update::check("https://api.github.com", crate::update::repository(&repo), crate::model::VERSION);
             let _ = sender.send((tools, app));
         });
         self.updates.checking = Some(receiver);
@@ -523,7 +536,7 @@ impl Desktop {
         ui.checkbox(&mut value.auto_update, "Check for ByteBoost and yt-dlp updates every week");
         ui.horizontal(|ui| {
             ui.label(RichText::new("Release repository").size(12.0).color(MUTED()));
-            ui.add(egui::TextEdit::singleline(&mut value.update_repo).hint_text("owner/byteboost on GitHub").desired_width(220.0).margin(Margin::symmetric(6, 4)));
+            ui.add(egui::TextEdit::singleline(&mut value.update_repo).hint_text(crate::update::OFFICIAL_REPOSITORY).desired_width(220.0).margin(Margin::symmetric(6, 4)));
         });
         let checking = self.updates.checking.is_some();
         ui.horizontal(|ui| {
@@ -659,6 +672,11 @@ impl Desktop {
     }
 
     fn take_handoffs(&mut self, context: &egui::Context) {
+        for name in crate::bridge::browsers().into_keys() {
+            if self.manager.library.extension_in.insert(name.to_owned()) {
+                self.manager.save();
+            }
+        }
         let handoffs: Vec<_> = match &self.bridge {
             Some(bridge) => bridge.try_iter().collect(),
             None => return,
@@ -980,7 +998,11 @@ impl Desktop {
         let unread = self.manager.library.events.len().saturating_sub(self.seen_events);
         let settings = Rect::from_min_size(Pos2::new(area.left() + 16.0, area.bottom() - 52.0), vec2(area.width() - 32.0, 36.0));
         let bell = settings.translate(vec2(0.0, -40.0));
-        ui.painter().hline(area.x_range(), bell.top() - 16.0, Stroke::new(1.0_f32, LINE()));
+        let browser = bell.translate(vec2(0.0, -40.0));
+        ui.painter().hline(area.x_range(), browser.top() - 16.0, Stroke::new(1.0_f32, LINE()));
+        if nav(ui, browser, "Add to browser", "globe", false, None) {
+            self.dialog = Some(Dialog::Browser(BrowserDialog::new()));
+        }
         let badge = (unread > 0).then(|| if unread > 99 { "99+".to_owned() } else { unread.to_string() });
         if nav(ui, bell, "Notifications", "bell", self.page == Page::Notifications, badge) {
             self.page = Page::Notifications;
@@ -2277,6 +2299,7 @@ impl Desktop {
             Dialog::Checksum(_) => "Verify checksum",
             Dialog::Grabber(_) => "Grab files from a website",
             Dialog::Phone => "Connect your phone",
+            Dialog::Browser(_) => "Add ByteBoost to your browser",
         };
         let response = egui::Modal::new(egui::Id::new("dialog"))
             .frame(
@@ -2315,6 +2338,7 @@ impl Desktop {
                         Dialog::Checksum(form) => self.checksum_form(ui, form),
                         Dialog::Grabber(form) => self.grabber_form(ui, form),
                         Dialog::Phone => self.phone_form(ui),
+                        Dialog::Browser(form) => self.browser_form(ui, form),
                         Dialog::About => {
                             ui.label(heading(crate::model::APP_NAME, 15.0).color(TEXT()));
                             ui.label(RichText::new(format!("Version {}", crate::model::VERSION)).color(MUTED()));
@@ -2893,6 +2917,78 @@ impl Desktop {
         footer(ui, |ui| !ui.add(primary("Done", true)).clicked())
     }
 
+    /// A row per browser with Install or Installed, then the last clicks browsers insist on.
+    fn browser_form(&mut self, ui: &mut egui::Ui, form: &mut BrowserDialog) -> bool {
+        let note = |ui: &mut egui::Ui, text: String, color: Color32| ui.label(RichText::new(text).size(11.5).color(color));
+        let step = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).size(13.0).color(TEXT()));
+        note(ui, "Adds a small download button to videos and sends browser downloads here.".into(), MUTED());
+        ui.add_space(6.0);
+        if form.browsers.is_empty() {
+            note(ui, "ByteBoost found no Chrome, Edge, Brave, Opera or Vivaldi on this computer.".into(), WARN());
+        }
+        for (index, browser) in form.browsers.iter().enumerate() {
+            let installed = self.manager.library.extension_in.contains(browser.name);
+            setting_row(ui, browser.name, |ui| {
+                let label = if installed { "Install again" } else { "Install" };
+                let clicked = if installed { ui.add(button(label)) } else { ui.add(primary(label, form.folder.is_some())) };
+                if clicked.on_hover_text(format!("{label} in {}", browser.name)).clicked() && form.folder.is_some() {
+                    ui.ctx().copy_text(browser.page.to_owned());
+                    form.picked = Some((index, crate::model::now_ms()));
+                    form.folder_copied = false;
+                    form.error = browser.open().err().map(|error| format!("Could not open {}: {error}", browser.name));
+                }
+                if installed {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Installed").size(12.5).color(GOOD()));
+                    let (spot, _) = ui.allocate_exact_size(vec2(8.0, 16.0), Sense::hover());
+                    ui.painter().circle_filled(spot.center(), 3.5, GOOD());
+                }
+            });
+        }
+        if form.folder.is_none() {
+            note(ui, "The extension folder is missing. Install ByteBoost again with its setup file.".into(), BAD());
+        }
+
+        if let (Some((index, since)), Some(folder)) = (form.picked, &form.folder) {
+            let browser = &form.browsers[index];
+            let connected = crate::bridge::browsers().get(browser.name).is_some_and(|seen| *seen >= since);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(6.0);
+            if connected {
+                step(ui, &format!("Done! ByteBoost is ready in {}.", browser.name));
+            } else {
+                note(ui, format!("{} is open. For safety, it wants you to make the last clicks yourself:", browser.name), MUTED());
+                ui.add_space(6.0);
+                step(ui, &format!("1. Click the address bar, press {PASTE}, then Enter"));
+                note(ui, format!("Already copied for you: {}", browser.page), GOOD());
+                ui.add_space(8.0);
+                step(ui, "2. Turn on \"Developer mode\" on that page");
+                ui.add_space(8.0);
+                step(ui, "3. Click \"Load unpacked\" and choose the ByteBoost folder");
+                ui.horizontal(|ui| {
+                    if ui.add(button("Copy folder address")).clicked() {
+                        ui.ctx().copy_text(folder.display().to_string());
+                        form.folder_copied = true;
+                    }
+                    if ui.add(button("Show folder")).clicked() {
+                        form.error = open_path(folder).err().map(|error| format!("Could not open the folder: {error}"));
+                    }
+                });
+                note(ui, if form.folder_copied { format!("Copied. {FOLDER_HINT}") } else { "Click \"Copy folder address\" first, then paste it in the folder window.".into() }, if form.folder_copied { GOOD() } else { DIM() });
+                ui.add_space(8.0);
+                if self.bridge.is_none() && self.bridge_tried {
+                    note(ui, "The browser link is busy. Close any other copy of ByteBoost, then open it again.".into(), BAD());
+                } else {
+                    note(ui, format!("Waiting for {}… This changes to Installed by itself.", browser.name), MUTED());
+                }
+            }
+        }
+        error_message(ui, &form.error);
+        ui.ctx().request_repaint_after(Duration::from_millis(500));
+        footer(ui, |ui| !ui.add(primary("Done", true)).clicked())
+    }
+
     fn queue_form(&mut self, ui: &mut egui::Ui, name: &mut String, error: &mut Option<String>) -> bool {
         ui.label(RichText::new("Queue name").size(12.0).color(MUTED()));
         ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY).margin(Margin::same(8)));
@@ -3023,7 +3119,7 @@ impl Desktop {
                             let _ = open_path(&folder);
                         }
                         ui.label(
-                            RichText::new("Works in Chrome, Edge, Brave, Opera, Vivaldi and Firefox. INSTALL.txt in this folder has the steps for each browser.")
+                            RichText::new("To add it, use \"Add to browser\" in the sidebar. For Firefox, follow INSTALL.txt in this folder.")
                                 .size(11.5)
                                 .color(DIM()),
                         );
@@ -4046,7 +4142,7 @@ fn status_pill(painter: &egui::Painter, anchor: Pos2, label: &str, tone: Color32
     painter.galley(Pos2::new(pill.left() + 18.0, pill.center().y - galley.size().y / 2.0), galley, ink);
 }
 
-/// The platform's falcon logo as a texture for the sidebar.
+/// The platform's logo as a texture for the sidebar.
 fn load_logo(context: &egui::Context) -> egui::TextureHandle {
     #[cfg(target_os = "macos")]
     let bytes = include_bytes!("../assets/byteboost-macos-64.png");
@@ -4141,6 +4237,10 @@ fn bar_tone(state: State) -> Color32 {
 /// One line on whether YouTube links can be downloaded, and what to install if not.
 fn video_tools_status(tools: &crate::video::Tools) -> (Color32, String) {
     match (&tools.ytdlp, &tools.ffmpeg) {
+        (None, _) if crate::ytdlp_setup::AVAILABLE => (
+            WARN(),
+            "Ready to set up: ByteBoost gets yt-dlp by itself with your first video (about 24 MB, once).".into(),
+        ),
         (None, _) => (BAD(), format!("Needs yt-dlp. Install it with: {}", crate::video::yt_dlp_install_hint())),
         (Some(_), None) => (
             WARN(),
@@ -4154,12 +4254,27 @@ fn video_tools_status(tools: &crate::video::Tools) -> (Color32, String) {
     }
 }
 
+const PASTE: &str = if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" };
+/// How to use a pasted folder address in the system's folder window.
+const FOLDER_HINT: &str = if cfg!(target_os = "macos") {
+    "In the folder window, press Cmd+Shift+G, paste it, press Enter, then click Select."
+} else if cfg!(windows) {
+    "In the folder window, paste it in the \"Folder\" box and click \"Select Folder\"."
+} else {
+    "In the folder window, press Ctrl+L, paste it and confirm."
+};
+
 /// The unpacked browser extension shipped next to ByteBoost (or in the source tree).
 fn extension_folder() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let beside = exe.parent()?.join("extension");
     if beside.join("manifest.json").is_file() {
         return Some(beside);
+    }
+    // Where linux/install.sh puts it: ~/.local/bin/byteboost -> ~/.local/lib/byteboost/extension.
+    let shared = exe.parent()?.parent()?.join("lib").join("byteboost").join("extension");
+    if shared.join("manifest.json").is_file() {
+        return Some(shared);
     }
     // Inside a Mac app: ByteBoost.app/Contents/MacOS/byteboost -> Contents/Resources/extension.
     let bundled = exe.parent()?.parent()?.join("Resources").join("extension");
@@ -4229,6 +4344,20 @@ mod tests {
             let last = *heights.last().unwrap();
             assert!(last > 40.0 && last < 320.0, "{name} dialog is {last}px tall");
             assert_eq!(heights[heights.len() - 2], last, "{name} dialog keeps growing");
+        }
+    }
+
+    #[test]
+    fn the_browser_dialog_keeps_its_height_and_fits() {
+        for picking in [false, true] {
+            let mut form = BrowserDialog::new();
+            form.folder = Some("extension".into());
+            form.picked = (picking && !form.browsers.is_empty()).then_some((0, i64::MAX));
+            form.folder_copied = picking;
+            let heights = dialog_heights(Dialog::Browser(form), 12);
+            println!("browser dialog, picking {picking}: {}px", heights[11]);
+            assert_eq!(heights[10], heights[11], "the dialog keeps growing");
+            assert!(heights[11] > 80.0 && heights[11] < 600.0, "the dialog is {}px tall", heights[11]);
         }
     }
 
@@ -4366,6 +4495,8 @@ mod tests {
             ("dark", "dialog-checksum", vec2(1030.0, 690.0)),
             ("dark", "dialog-phone", vec2(1030.0, 690.0)),
             ("dark", "dialog-options", vec2(1030.0, 760.0)),
+            ("dark", "dialog-browser", vec2(1030.0, 690.0)),
+            ("light", "dialog-browser", vec2(1030.0, 690.0)),
             ("dark", "dialog-duplicate", vec2(1030.0, 760.0)),
             ("dark", "dialog-advanced", vec2(1030.0, 760.0)),
         ] {
@@ -4412,6 +4543,15 @@ mod tests {
                 "dialog-phone" => {
                     desktop.manager.library.settings.paired_phones.push(crate::model::PairedPhone { device: "Pixel 9".into(), key_hash: "x".into(), added: crate::model::now_ms() });
                     Some(Dialog::Phone)
+                }
+                "dialog-browser" => {
+                    let mut form = BrowserDialog::new();
+                    form.folder = Some(r"C:\Users\You\AppData\Local\Programs\ByteBoost\extension".into());
+                    desktop.manager.library.extension_in.insert("Brave".into());
+                    if theme == "light" {
+                        form.picked = (!form.browsers.is_empty()).then_some((0, i64::MAX));
+                    }
+                    Some(Dialog::Browser(form))
                 }
                 "dialog-options" => {
                     desktop.open_options(0);
