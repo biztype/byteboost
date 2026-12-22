@@ -9,6 +9,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+/// Where ByteBoost is published; used unless Settings names another repository.
+pub const OFFICIAL_REPOSITORY: &str = "biztype/download-manager";
+
+pub fn repository(setting: &str) -> &str {
+    if setting.trim().is_empty() { OFFICIAL_REPOSITORY } else { setting }
+}
+
 /// A version like "0.2.10" or "v0.2.10" as numbers, for comparing.
 pub fn version_parts(text: &str) -> Vec<u64> {
     text.trim()
@@ -30,6 +37,8 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 pub struct Release {
     pub version: String,
     pub download: String,
+    /// The file's SHA-256 as GitHub lists it, when it does.
+    pub sha256: Option<String>,
     pub notes: String,
     pub page: String,
 }
@@ -49,6 +58,9 @@ struct GithubRelease {
 struct GithubAsset {
     name: String,
     browser_download_url: String,
+    /// "sha256:<hex>"
+    #[serde(default)]
+    digest: Option<String>,
 }
 
 /// The newest release of `repository` ("owner/name") if it's newer than `current`.
@@ -73,20 +85,21 @@ pub fn check(api: &str, repository: &str, current: &str) -> Result<Option<Releas
         return Ok(None);
     }
     // macOS apps are replaced by downloading the new .dmg, so the release page is enough.
-    let download = if cfg!(target_os = "macos") {
-        release.html_url.clone()
+    let (download, sha256) = if cfg!(target_os = "macos") {
+        (release.html_url.clone(), None)
     } else {
-        release
+        let asset = release
             .assets
             .iter()
             .find(|asset| asset_for_this_system(&asset.name))
-            .ok_or_else(|| format!("Release {} has no {} to install.", release.tag_name, if cfg!(windows) { ".exe" } else { "Linux build" }))?
-            .browser_download_url
-            .clone()
+            .ok_or_else(|| format!("Release {} has no {} to install.", release.tag_name, if cfg!(windows) { ".exe" } else { "Linux build" }))?;
+        let sha256 = asset.digest.as_deref().and_then(|digest| digest.strip_prefix("sha256:")).map(str::to_ascii_lowercase);
+        (asset.browser_download_url.clone(), sha256)
     };
     Ok(Some(Release {
         version: release.tag_name.trim_start_matches(['v', 'V']).to_owned(),
         download,
+        sha256,
         notes: release.body,
         page: release.html_url,
     }))
@@ -122,6 +135,12 @@ pub fn prepare(release: &Release, storage: &Path, current_exe: &Path) -> Result<
     if size < 100 * 1024 {
         return Err("The downloaded update looks incomplete; nothing was changed.".into());
     }
+    if let Some(expected) = &release.sha256 {
+        if sha256_of(&new_exe).map_err(|e| format!("Couldn't check the update: {e}"))? != *expected {
+            let _ = std::fs::remove_file(&new_exe);
+            return Err("The downloaded update doesn't match the published one; nothing was changed.".into());
+        }
+    }
     #[cfg(not(windows))]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -149,6 +168,11 @@ pub fn prepare(release: &Release, storage: &Path, current_exe: &Path) -> Result<
     );
     std::fs::write(&helper, script).map_err(|e| e.to_string())?;
     Ok(helper)
+}
+
+fn sha256_of(path: &Path) -> std::io::Result<String> {
+    let digest = ring::digest::digest(&ring::digest::SHA256, &std::fs::read(path)?);
+    Ok(digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 /// Runs the helper in the background; ByteBoost should close right after.
@@ -198,6 +222,37 @@ mod tests {
     use std::io::{Read, Write};
 
     #[test]
+    fn updates_come_from_the_official_repository_unless_changed() {
+        assert_eq!(repository("  "), OFFICIAL_REPOSITORY);
+        assert_eq!(repository("me/fork"), "me/fork");
+        assert_eq!(repository(&crate::model::Settings::default().update_repo), OFFICIAL_REPOSITORY);
+    }
+
+    #[test]
+    fn refuses_an_update_that_does_not_match_its_checksum() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let download = format!("http://{}/ByteBoost.exe", listener.local_addr().unwrap());
+        let program = vec![7u8; 200 * 1024];
+        let body = program.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0u8; 2048]);
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = stream.write_all(&body);
+            }
+        });
+        let folder = tempfile::tempdir().unwrap();
+        let sample = folder.path().join("sample");
+        std::fs::write(&sample, &program).unwrap();
+        let mut release = Release { version: "9.9.9".into(), download, sha256: Some("00".into()), notes: String::new(), page: String::new() };
+        let error = prepare(&release, folder.path(), &folder.path().join("app")).unwrap_err();
+        assert!(error.contains("doesn't match"), "{error}");
+        assert_eq!(std::fs::read_dir(folder.path().join("update")).unwrap().count(), 0, "the bad file is removed");
+        release.sha256 = Some(sha256_of(&sample).unwrap());
+        assert!(prepare(&release, folder.path(), &folder.path().join("app")).unwrap().is_file());
+    }
+
+    #[test]
     fn compares_versions() {
         assert!(is_newer("v0.2.0", "0.1.0"));
         assert!(is_newer("0.1.10", "0.1.9"));
@@ -224,7 +279,7 @@ mod tests {
                 let n = stream.read(&mut buffer).unwrap_or(0);
                 let request = String::from_utf8_lossy(&buffer[..n]).to_string();
                 let body = if request.contains("/repos/me/byteboost/releases/latest") {
-                    r#"{"tag_name":"v0.3.0","body":"Faster","html_url":"https://github.com/me/byteboost/releases/v0.3.0","assets":[{"name":"ByteBoost-1.0.1-Setup.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.1-Setup.exe"},{"name":"ByteBoost-1.0.0-linux-x86_64.tar.gz","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.0-linux-x86_64.tar.gz"},{"name":"ByteBoost.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost.exe"},{"name":"ByteBoost-linux-x86_64","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-linux-x86_64"}]}"#
+                    r#"{"tag_name":"v0.3.0","body":"Faster","html_url":"https://github.com/me/byteboost/releases/v0.3.0","assets":[{"name":"ByteBoost-1.0.1-Setup.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.1-Setup.exe"},{"name":"ByteBoost-1.0.0-linux-x86_64.tar.gz","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-1.0.0-linux-x86_64.tar.gz"},{"name":"ByteBoost.exe","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost.exe","digest":"sha256:AB12"},{"name":"ByteBoost-linux-x86_64","browser_download_url":"https://github.com/me/byteboost/releases/download/v0.3.0/ByteBoost-linux-x86_64","digest":"sha256:AB12"}]}"#
                 } else {
                     ""
                 };
@@ -243,6 +298,7 @@ mod tests {
             "ByteBoost-linux-x86_64"
         };
         assert!(release.download.ends_with(expected), "{}", release.download);
+        assert_eq!(release.sha256.as_deref(), if cfg!(target_os = "macos") { None } else { Some("ab12") });
         assert_eq!(check(&api, "https://github.com/me/byteboost/", "0.3.0").unwrap(), None);
         assert!(check(&api, "someone/missing", "0.1.0").unwrap_err().contains("no published releases"));
         assert!(check(&api, "", "0.1.0").is_err());

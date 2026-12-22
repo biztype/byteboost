@@ -17,10 +17,21 @@ export async function loadSettings() {
   return { ...DEFAULTS, ...(await chrome.storage.local.get(DEFAULTS)) };
 }
 
+/** The browser's name as the app lists it, or '' when it is another one. */
+function browserName() {
+  // Brave calls itself Chrome in its user agent, but lists its own name here.
+  const brands = (navigator.userAgentData?.brands || []).map((entry) => entry.brand);
+  const names = { Brave: 'Brave', 'Microsoft Edge': 'Edge', Opera: 'Opera', Vivaldi: 'Vivaldi', 'Google Chrome': 'Chrome' };
+  const found = Object.keys(names).find((brand) => brands.includes(brand));
+  return found ? names[found] : '';
+}
+
 /** Whether the Parcel app is running and answering. */
 export async function ping() {
   try {
-    const reply = await fetch(`${PARCEL}/ping`, { signal: AbortSignal.timeout(1500) });
+    // Browsers leave the Origin header out of an extension's GET requests, and the app only
+    // answers requests that show they come from an extension. OPTIONS always carries it.
+    const reply = await fetch(`${PARCEL}/ping?browser=${browserName()}`, { method: 'OPTIONS', signal: AbortSignal.timeout(1500) });
     return reply.ok;
   } catch {
     return false;

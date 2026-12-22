@@ -21,10 +21,14 @@ foreach ($file in $requiredFiles) {
 
 $compilerCommand = Get-Command ISCC.exe -ErrorAction SilentlyContinue
 $compiler = if ($compilerCommand) { $compilerCommand.Source } else {
-    $programFilesX86 = [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
-    if ($programFilesX86) {
-        Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
-    }
+    # Installed for everyone, or just for this Windows account.
+    @(
+        [Environment]::GetEnvironmentVariable('ProgramFiles(x86)')
+        (Join-Path $env:LOCALAPPDATA 'Programs')
+    ) | Where-Object { $_ } |
+        ForEach-Object { Join-Path $_ 'Inno Setup 6\ISCC.exe' } |
+        Where-Object { Test-Path $_ -PathType Leaf } |
+        Select-Object -First 1
 }
 if (-not $compiler -or -not (Test-Path $compiler -PathType Leaf)) {
     throw 'Inno Setup 6 is required. Install it, then rerun installer\build.ps1.'

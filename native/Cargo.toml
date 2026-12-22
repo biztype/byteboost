@@ -1,7 +1,12 @@
 [package]
 name = "parcel-downloads"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
+description = "ByteBoost: a free, open-source download manager for Windows, Linux and macOS"
+license = "MIT"
+repository = "https://github.com/biztype/download-manager"
+keywords = ["download-manager", "downloader", "torrent", "yt-dlp", "egui"]
+publish = false
 
 [dependencies]
 aes = "0.8"

@@ -23,7 +23,7 @@
       svg { width: 16px; height: 16px; }
     </style>
     <button type="button" title="Send this MEGA link to ByteBoost">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14"/></svg>
+      <svg viewBox="32 32 192 192" fill="currentColor" aria-hidden="true"><path class="byteboost-mark" d="M48.00 44.00A12.00 12.00 0 0 1 60.00 32.00L95.30 32.00A5.00 5.00 0 0 1 100.20 37.98L79.96 139.22A4.00 4.00 0 0 0 83.88 144.00L113.88 144.00A4.00 4.00 0 0 1 117.76 148.97L99.38 222.49A2.00 2.00 0 0 1 97.44 224.00L86.78 224.00A12.00 12.00 0 0 1 78.15 220.33L51.36 192.58A12.00 12.00 0 0 1 48.00 184.25ZM137.74 35.14A5.00 5.00 0 0 1 142.39 32.00L160.80 32.00A12.00 12.00 0 0 1 169.43 35.67L196.21 63.42A12.00 12.00 0 0 1 199.58 71.75L199.58 101.34A12.00 12.00 0 0 1 196.21 109.67L183.89 122.45A8.00 8.00 0 0 0 183.89 133.55L204.64 155.06A12.00 12.00 0 0 1 208.00 163.39L208.00 184.25A12.00 12.00 0 0 1 204.64 192.58L177.85 220.33A12.00 12.00 0 0 1 169.22 224.00L109.06 224.00A2.00 2.00 0 0 1 107.18 221.32L145.04 117.37A4.00 4.00 0 0 0 141.29 112.00L112.91 112.00A4.00 4.00 0 0 1 109.19 106.51Z"/></svg>
       <span>Download with ByteBoost</span>
     </button>`;
   const button = shadow.querySelector('button');

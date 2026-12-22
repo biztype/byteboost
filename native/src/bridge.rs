@@ -8,13 +8,30 @@
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::collections::BTreeMap;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex;
 use std::time::Duration;
 
 /// The port the extension looks for Parcel on.
 pub const PORT: u16 = 52817;
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_LINKS: usize = 500;
+
+/// When a browser extension last reached the app (milliseconds; 0 = not since it started).
+static LAST_SEEN: AtomicI64 = AtomicI64::new(0);
+
+pub fn last_seen() -> i64 {
+    LAST_SEEN.load(Ordering::Relaxed)
+}
+
+/// Browsers whose extension reached the app since it started, and when they last did.
+static BROWSERS: Mutex<BTreeMap<&'static str, i64>> = Mutex::new(BTreeMap::new());
+
+pub fn browsers() -> BTreeMap<&'static str, i64> {
+    BROWSERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
 
 /// Downloads the extension caught, with what the browser knew about them.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -97,6 +114,11 @@ fn handle(stream: TcpStream, sender: &Sender<Handoff>) -> std::io::Result<bool> 
     if !from_extension(&origin) {
         respond(&mut stream, 403, "", Some(format!("Only the {} browser extension may talk to {}.", crate::model::APP_NAME, crate::model::APP_SHORT)))?;
         return Ok(false);
+    }
+    let now = crate::model::now_ms();
+    LAST_SEEN.store(now, Ordering::Relaxed);
+    if let Some(name) = path.strip_prefix("/ping?browser=").and_then(crate::browsers::known) {
+        BROWSERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(name, now);
     }
     match (method, path) {
         ("OPTIONS", _) => {
@@ -232,11 +254,21 @@ mod tests {
         let refused = request(port, &post("Origin: https://evil.example\r\n"));
         assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
         assert!(request(port, &post("")).starts_with("HTTP/1.1 403"));
+        assert_eq!(last_seen(), 0, "a refused request does not count as the extension");
 
         // The extension can check Parcel is running.
         let ping = request(port, "GET /ping HTTP/1.1\r\nOrigin: chrome-extension://abc\r\n\r\n");
         assert!(ping.starts_with("HTTP/1.1 200") && ping.contains("\"ok\":true"), "{ping}");
         assert!(ping.contains("Access-Control-Allow-Origin: chrome-extension://abc"));
+        assert!(last_seen() > 0);
+
+        // The extension says which browser it runs in; web pages and unknown names are ignored.
+        let hello = |name: &str, origin: &str| request(port, &format!("OPTIONS /ping?browser={name} HTTP/1.1\r\nOrigin: {origin}\r\n\r\n"));
+        assert!(hello("Edge", "https://evil.example").starts_with("HTTP/1.1 403"));
+        assert!(hello("Nonsense", "chrome-extension://abc").starts_with("HTTP/1.1 204"));
+        assert!(browsers().is_empty());
+        assert!(hello("Brave", "chrome-extension://abc").starts_with("HTTP/1.1 204"));
+        assert_eq!(browsers().into_keys().collect::<Vec<_>>(), ["Brave"]);
 
         // The extension's handoff arrives cleaned up.
         let sent = request(port, &post("Origin: chrome-extension://abc\r\n"));

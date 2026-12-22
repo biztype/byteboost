@@ -183,6 +183,9 @@ footer {
 
 .tag { font-size: 10px; font-weight: 600; letter-spacing: .04em; color: var(--accent); border: 1px solid var(--accent); border-radius: 5px; padding: 1px 5px; vertical-align: 2px; margin-left: 2px; }
 
+.again { width: 100%; margin-top: 8px; }
+.again[hidden] { display: none; }
+
 .access { margin-bottom: 12px; padding: 12px; border: 1px solid var(--accent); border-radius: 10px; background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .access strong { display: block; font-weight: 600; }
 .access small { display: block; color: var(--muted); margin: 2px 0 8px; }

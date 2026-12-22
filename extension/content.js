@@ -9,7 +9,10 @@
   let target = null; // the <video>/<audio> the button belongs to
   let hideTimer = 0;
   let resetTimer = 0;
-  const dismissed = new WeakSet();
+  let undoTimer = 0; // running while "Hidden. Undo" is showing
+  // Players whose button was closed, with the video each one was showing then. Sites reuse one
+  // player for many videos, so the button returns by itself with the next video.
+  const dismissed = new WeakMap();
 
   chrome.storage.local.get({ videoButton: true }, (settings) => {
     enabled = settings.videoButton;
@@ -17,17 +20,21 @@
   chrome.storage.onChanged.addListener((changes) => {
     if (changes.videoButton) {
       enabled = changes.videoButton.newValue;
-      if (!enabled) hide();
+      if (enabled) showAgain();
+      else hide();
     }
   });
   chrome.runtime.sendMessage({ type: 'parcel-list' }, (reply) => {
     if (!chrome.runtime.lastError && reply) known = reply.items || [];
   });
-  chrome.runtime.onMessage.addListener((message) => {
+  chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (message.type === 'parcel-media') {
       known = message.items || [];
       if (target) place();
     }
+    if (message.type === 'byteboost-show') showAgain();
+    // Every frame hears this; only one with a closed button answers.
+    if (message.type === 'byteboost-hidden' && players().some(isDismissed)) reply({ hidden: true });
   });
 
   // ---- The button, isolated from the page's styles in a closed shadow root.
@@ -36,15 +43,27 @@
   shadow.innerHTML = `
     <style>
       :host { all: initial; position: fixed; z-index: 2147483647; display: none; font: 600 12.5px/1 "Segoe UI", system-ui, sans-serif; }
-      .bar { display: flex; align-items: stretch; border-radius: 9px; overflow: hidden; background: #2563eb; color: #ffffff;
-             box-shadow: 0 4px 16px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.08); }
-      button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 7px; padding: 8px 11px; }
+      /* A small icon that opens to the left when pointed at, so it covers little of the video.
+         Drawn right to left: the icon stays under the pointer and the × is at the far end. */
+      .wrap { display: flex; flex-direction: column; align-items: flex-end; }
+      .bar { display: flex; flex-direction: row-reverse; align-items: stretch; border-radius: 8px; overflow: hidden; background: #2563eb; color: #ffffff;
+             opacity: .85; box-shadow: 0 2px 8px rgba(0,0,0,.35), 0 0 0 1px rgba(0,0,0,.08); transition: opacity .15s; }
+      .bar:hover, .bar:focus-within, .bar.open, .bar[data-state]:not([data-state=""]) { opacity: 1; }
+      button { all: unset; cursor: pointer; display: flex; flex-direction: row-reverse; align-items: center; padding: 7px; }
+      .label { max-width: 0; overflow: hidden; white-space: nowrap; transition: max-width .18s ease, margin .18s ease; }
+      .close { display: none; }
+      .bar:hover .label, .bar:focus-within .label, .bar.open .label, .bar[data-state]:not([data-state=""]) .label { max-width: 320px; margin: 0 7px 0 4px; }
+      .bar:hover .close, .bar:focus-within .close, .bar.open .close { display: flex; }
+      /* Touch screens can't point, so closing stays in reach. */
+      @media (hover: none) { .close { display: flex; } }
+      @media (prefers-reduced-motion: reduce) { .label, .bar { transition: none; } }
       button:hover { background: rgba(255,255,255,.18); }
       button:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
-      .close { padding: 8px 8px; border-left: 1px solid rgba(255,255,255,.22); font-size: 14px; }
+      .close { padding: 7px 8px; border-right: 1px solid rgba(255,255,255,.22); font-size: 14px; }
       svg { width: 15px; height: 15px; flex: none; }
       .bar[data-state="sent"] { background: #22c55e; }
       .bar[data-state="error"] { background: #ef5858; color: #fff; }
+      .bar[data-state="hidden"] { background: #161a23; }
       .menu { margin-top: 6px; min-width: 260px; max-width: 420px; border-radius: 9px; overflow: hidden; background: #161a23; color: #f0f2f8;
               box-shadow: 0 8px 24px rgba(0,0,0,.4); display: none; }
       .menu.open { display: block; }
@@ -53,16 +72,18 @@
       .menu b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .menu small { color: #8d94a5; }
     </style>
+    <div class="wrap">
     <div class="bar" part="bar">
-      <button class="go" title="Download with ByteBoost">
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M2.5 10.5v3h11v-3"/></svg>
-        <span class="label">Download with ByteBoost</span>
+      <button class="go" title="Download with ByteBoost" aria-label="Download with ByteBoost">
+        <svg viewBox="32 32 192 192" fill="currentColor" aria-hidden="true"><path class="byteboost-mark" d="M48.00 44.00A12.00 12.00 0 0 1 60.00 32.00L95.30 32.00A5.00 5.00 0 0 1 100.20 37.98L79.96 139.22A4.00 4.00 0 0 0 83.88 144.00L113.88 144.00A4.00 4.00 0 0 1 117.76 148.97L99.38 222.49A2.00 2.00 0 0 1 97.44 224.00L86.78 224.00A12.00 12.00 0 0 1 78.15 220.33L51.36 192.58A12.00 12.00 0 0 1 48.00 184.25ZM137.74 35.14A5.00 5.00 0 0 1 142.39 32.00L160.80 32.00A12.00 12.00 0 0 1 169.43 35.67L196.21 63.42A12.00 12.00 0 0 1 199.58 71.75L199.58 101.34A12.00 12.00 0 0 1 196.21 109.67L183.89 122.45A8.00 8.00 0 0 0 183.89 133.55L204.64 155.06A12.00 12.00 0 0 1 208.00 163.39L208.00 184.25A12.00 12.00 0 0 1 204.64 192.58L177.85 220.33A12.00 12.00 0 0 1 169.22 224.00L109.06 224.00A2.00 2.00 0 0 1 107.18 221.32L145.04 117.37A4.00 4.00 0 0 0 141.29 112.00L112.91 112.00A4.00 4.00 0 0 1 109.19 106.51Z"/></svg>
+        <span class="label">Download</span>
       </button>
       <button class="close" title="Hide for this video" aria-label="Hide for this video">×</button>
     </div>
-    <div class="menu" role="menu"></div>`;
+    <div class="menu" role="menu"></div>
+    </div>`;
   const bar = shadow.querySelector('.bar');
+  const go = shadow.querySelector('.go');
   const label = shadow.querySelector('.label');
   const menu = shadow.querySelector('.menu');
 
@@ -189,21 +210,68 @@
     if (rect.width < 160 || rect.height < 40 || choices(target).length === 0) return hide();
     mount();
     host.style.display = 'block';
-    const width = bar.offsetWidth || 190;
     host.style.top = `${Math.max(8, Math.min(rect.top + 10, innerHeight - 50))}px`;
-    host.style.left = `${Math.max(8, Math.min(rect.right - width - 10, innerWidth - width - 8))}px`;
+    // Held by its right edge, so opening it never moves the icon from under the pointer.
+    const page = document.documentElement.clientWidth || innerWidth;
+    host.style.right = `${Math.max(8, Math.min(page - rect.right + 10, page - 48))}px`;
   }
 
   function hide() {
     host.style.display = 'none';
-    menu.classList.remove('open');
+    openMenu(false);
     target = null;
+    if (undoTimer) {
+      clearTimeout(undoTimer);
+      undoTimer = 0;
+      rest();
+    }
+  }
+
+  /** The button's everyday look. */
+  function rest() {
+    bar.dataset.state = '';
+    label.textContent = 'Download';
+    go.title = 'Download with ByteBoost';
+  }
+
+  function openMenu(open) {
+    menu.classList.toggle('open', open);
+    bar.classList.toggle('open', open);
+    menu.style.transform = '';
+    // The menu grows to the left; keep it on the page beside a narrow video.
+    const left = open ? menu.getBoundingClientRect().left : 8;
+    if (left < 8) menu.style.transform = `translateX(${8 - left}px)`;
+  }
+
+  const players = () => [...document.querySelectorAll('video, audio')];
+
+  /** What a player is showing now: its post on a video site, else its file. */
+  function showing(player) {
+    const page = pageLink(player);
+    return page ? page.url : player.currentSrc || player.src;
+  }
+
+  const isDismissed = (player) => dismissed.has(player) && dismissed.get(player) === showing(player);
+
+  /** Brings back every button closed on this page. */
+  function showAgain() {
+    const closed = players().filter(isDismissed);
+    for (const player of closed) dismissed.delete(player);
+    if (undoTimer) hide();
+    const visible = closed.find((player) => {
+      const rect = player.getBoundingClientRect();
+      return rect.bottom > 0 && rect.top < innerHeight;
+    });
+    if (enabled && visible) {
+      target = visible;
+      place();
+    }
   }
 
   function mediaAt(x, y) {
     // Players lay controls over the video, so look beneath the top element too.
     for (const element of document.elementsFromPoint(x, y)) {
-      if ((element.tagName === 'VIDEO' || element.tagName === 'AUDIO') && !dismissed.has(element)) return element;
+      if ((element.tagName === 'VIDEO' || element.tagName === 'AUDIO') && !isDismissed(element)) return element;
       if (element === host) return target;
     }
     return null;
@@ -213,14 +281,14 @@
   document.addEventListener(
     'pointermove',
     (event) => {
-      if (!enabled || pending) return;
+      if (!enabled || pending || undoTimer) return;
       pending = true;
       requestAnimationFrame(() => {
         pending = false;
         const player = mediaAt(event.clientX, event.clientY);
         if (player) {
           clearTimeout(hideTimer);
-          if (player !== target) menu.classList.remove('open');
+          if (player !== target) openMenu(false);
           target = player;
           place();
         } else if (target && !menu.classList.contains('open')) {
@@ -239,14 +307,13 @@
     bar.dataset.state = state;
     label.textContent = text;
     clearTimeout(resetTimer);
-    resetTimer = setTimeout(() => {
-      bar.dataset.state = '';
-      label.textContent = 'Download with ByteBoost';
-    }, 2600);
+    resetTimer = setTimeout(rest, 2600);
   }
 
   function download(item) {
-    menu.classList.remove('open');
+    openMenu(false);
+    clearTimeout(resetTimer);
+    bar.dataset.state = 'busy';
     label.textContent = 'Sending…';
     chrome.runtime.sendMessage(
       item.type === 'site'
@@ -260,8 +327,9 @@
     );
   }
 
-  shadow.querySelector('.go').addEventListener('click', (event) => {
+  go.addEventListener('click', (event) => {
     event.stopPropagation();
+    if (undoTimer) return showAgain();
     if (!target) return;
     const list = choices(target);
     if (list.length === 1) return download(list[0]);
@@ -289,17 +357,24 @@
         return option;
       }),
     );
-    menu.classList.toggle('open');
+    openMenu(!menu.classList.contains('open'));
   });
 
   shadow.querySelector('.close').addEventListener('click', (event) => {
     event.stopPropagation();
-    if (target) dismissed.add(target);
-    hide();
+    if (undoTimer || !target) return hide();
+    dismissed.set(target, showing(target));
+    openMenu(false);
+    clearTimeout(resetTimer);
+    // Say how to get it back before going away.
+    bar.dataset.state = 'hidden';
+    label.textContent = 'Hidden. Click to undo';
+    go.title = 'Later: click the ByteBoost icon in the toolbar, then "Show the button again"';
+    undoTimer = setTimeout(hide, 4000);
   });
 
   // Lets the extension's tests check which files a player offers.
-  if (window.__parcelTesting) window.__parcelChoices = choices;
+  if (window.__parcelTesting) Object.assign(window, { __parcelChoices: choices, __parcelShadow: shadow });
 
   // Clicks on the button must not pause or play the video underneath.
   for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick']) {
