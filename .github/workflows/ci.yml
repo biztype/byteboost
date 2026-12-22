@@ -5,14 +5,31 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '0 6 * * 1'  # Mondays: are the public links still working?
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-22.04
+  checks:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+      - run: node tools/check_release.cjs
+      - name: Public links open
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: node tools/check_release.cjs --online
+
+  test:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
       - run: rustup update stable
       - run: cargo test --manifest-path native/Cargo.toml --locked
