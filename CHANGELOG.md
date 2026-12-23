@@ -3,6 +3,38 @@
 Notable changes in each ByteBoost version. Downloads are on the
 [releases page](https://github.com/biztype/byteboost/releases).
 
+## 1.0.5
+
+### Added
+
+- ByteBoost updates itself from its GitHub releases (Windows and Linux). It looks after a start and every
+  three hours, and installs while it waits by the clock with nothing to do, or when it is closed. It
+  never interrupts a download. Settings can turn this off.
+- The browser extension updates itself along with ByteBoost (Windows and Linux). This works from this
+  version on: reload the extension by hand once to get it.
+- Tick several downloads to resume, pause or remove them together, move them to a queue, or set their
+  priority or speed limit. Right-clicking one of them offers the same. Downloads resumed together
+  start only as many at a time as Settings allows.
+
+### Changed
+
+- Settings has a side menu, and every setting opens on the page itself instead of in a small window.
+  Changes save themselves.
+- The empty Downloads page says how to begin and has buttons for it, instead of a pattern of squares.
+- "Add to browser" lists every step, and keeps them in a small window above the browser. Its Install
+  button only opened the browser, which then covered the steps. (Browsers let only you add an extension.)
+
+### Fixed
+
+- "Install and restart" waits for ByteBoost to close, and starts it again even when the update fails.
+- The New Task form no longer grows past the screen with long links, such as Instagram photos, which
+  hid its Download button. Each link now takes one row, in a box that scrolls.
+- Instagram's Save stays inside the post even when another extension adds a button to the same row.
+- The Instagram button stays beside Save on opened posts too; it goes below only when there is no room.
+- The texts in the four cards at the top no longer overlap in a small window.
+- Small videos from a link such as `clip.webm` keep that file type instead of being named `.mp4`.
+- Chrome no longer shows a "Warnings" label for the extension. Firefox has its own package now.
+
 ## 1.0.4
 
 ### Added

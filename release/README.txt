@@ -22,7 +22,7 @@ Browser extension
 
 Videos and torrents (optional)
   YouTube, Instagram and other video sites use yt-dlp; torrents and magnet
-  links use aria2. ByteBoost gets yt-dlp by itself with your first video. Options
+  links use aria2. ByteBoost gets yt-dlp by itself with your first video. Settings
   shows how to get the others if they're missing:
     winget install DenoLand.Deno      (needed for YouTube)
     winget install Gyan.FFmpeg        (for HD videos)

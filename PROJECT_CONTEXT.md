@@ -13,10 +13,10 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 
 | | |
 |---|---|
-| Version | 1.0.4 (`native/Cargo.toml`) |
+| Version | 1.0.5 (`native/Cargo.toml`) |
 | Language | Rust (2021 edition), single native executable, no runtime needed |
 | UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
-| Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |
+| Extension | Plain JavaScript, Manifest V3, one folder; `build.cjs` makes the Firefox package from it |
 | Data folder | Windows `%LOCALAPPDATA%\ByteBoost`, Linux `~/.local/share/ByteBoost`, macOS `~/Library/Application Support/ByteBoost` |
 | Earlier names | "Parcel Downloads", then "Grabbit IDM". Old data folders are migrated automatically; the Cargo package and some internal names still say `parcel` (see section 9). |
 
@@ -73,12 +73,13 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 │     ├─ grabber.rs           Site grabber (link extraction and same-host crawl)
 │     ├─ checksum.rs          Hashing (MD5 hand-written, SHA via ring)
 │     ├─ scan.rs              Virus scanning (MpCmdRun / clamdscan / clamscan)
+│     ├─ extension.rs         Refreshes an older browser extension beside the app
 │     ├─ wake.rs              Lets the extension start a closed ByteBoost (native messaging, Windows)
 │     ├─ notify.rs            Windows tray icon (open, quit, keeps a closed window working), notifications (tray balloon, notify-send, osascript)
 │     ├─ instance.rs          Single instance + crash reports + error dialogs
 │     └─ update.rs            GitHub release check, self-update, yt-dlp update
 ├─ extension/                 Browser extension (manifest.json, background.js, content.js,
-│                             media.js, parcel.js = bridge client, popup.*, INSTALL.txt)
+│                             media.js, parcel.js = bridge client, update.js = loads new versions, popup.*, INSTALL.txt)
 ├─ extension-tests/           video-button.html: a test page for the "Download video" button
 ├─ build.cjs                  Windows build + packaging (Build/, Build/release/); `node build.cjs linux`
 ├─ linux/                     build.sh, install.sh, .desktop entry, README
@@ -141,7 +142,7 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 4. README links use `releases/latest/download/<name without version>`; the workflow publishes
    those copies and then checks that every link opens. Never link to a fixed version.
 5. The app's auto-update reads `releases/latest` of `biztype/byteboost`, or of the repo set
-   in Options → Updates, and checks the file against the SHA-256 GitHub lists for it.
+   in Settings → Updates, and checks the file against the SHA-256 GitHub lists for it.
    Windows picks the `.exe` asset, Linux `ByteBoost-linux-x86_64`, macOS opens the release page.
 
 ---

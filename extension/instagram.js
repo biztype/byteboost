@@ -3,6 +3,8 @@
 (() => {
   if (window.__byteboostInstagram) return;
   window.__byteboostInstagram = true;
+  // After an update the new version takes over from the one that was already in this page.
+  document.dispatchEvent(new Event('byteboost-instagram-replaced'));
 
   const TAG = 'byteboost-post-button';
   // The number Instagram's own website sends with its requests.
@@ -90,9 +92,9 @@
   // ---- The button.
 
   const STYLE = `
-    :host { all: initial; position: relative; display: flex; flex: none; font: 600 12.5px/1.35 "Segoe UI", system-ui, sans-serif; }
+    :host { all: initial; position: relative; display: flex; flex: none; margin-right: -8px; font: 600 12.5px/1.35 "Segoe UI", system-ui, sans-serif; }
     /* No room beside Save: sit right under it, so Save stays where Instagram put it. */
-    :host([below]) { position: absolute; top: 100%; right: 0; z-index: 1; }
+    :host([below]) { position: absolute; top: 100%; right: 0; margin: 0; z-index: 1; }
     :host([below]) .go { height: 28px; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
     .go { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; color: inherit; border-radius: 8px; }
@@ -142,13 +144,13 @@
       go.dataset.state = 'busy';
       try {
         chrome.runtime.sendMessage(message, (reply) => {
-          if (chrome.runtime.lastError || !reply) say('error', 'ByteBoost extension restarted. Reload this page.');
+          if (chrome.runtime.lastError || !reply) say('error', 'ByteBoost was updated. Reload this page.');
           else if (reply.ok) say('sent', done);
           else say('error', reply.error || 'Could not reach ByteBoost');
         });
       } catch {
         // The extension was updated while this page was open.
-        say('error', 'ByteBoost extension restarted. Reload this page.');
+        say('error', 'ByteBoost was updated. Reload this page.');
       }
     }
 
@@ -215,10 +217,22 @@
     const save = host.nextElementSibling;
     const bar = host.closest('section');
     if (!save || !bar) return;
+    bar.style.zoom = '';
     const edge = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
-    if (save.getBoundingClientRect().right <= edge + 1) return;
+    // The icon itself: its button has empty space around it that may stick out.
+    const end = () => (save.querySelector('svg') || save).getBoundingClientRect().right;
+    const left = bar.getBoundingClientRect().left;
+    const room = () => (edge - left) / (end() - left);
+    if (end() <= edge + 1) return;
+    // A little too tight: draw the row slightly smaller, so the button stays beside Save.
+    if (room() >= 0.88) {
+      bar.style.zoom = room().toFixed(3);
+      return;
+    }
     if (getComputedStyle(host.parentElement).position === 'static') host.parentElement.style.position = 'relative';
     host.setAttribute('below', '');
+    // Another extension's button can still push Save out.
+    if (room() < 1) bar.style.zoom = Math.max(room(), 0.8).toFixed(3);
   }
 
   function scan() {
@@ -249,7 +263,12 @@
   function turn(on) {
     enabled = on;
     if (on) later();
-    else for (const button of document.querySelectorAll(TAG)) button.remove();
+    else {
+      for (const button of document.querySelectorAll(TAG)) {
+        button.closest('section')?.style.removeProperty('zoom');
+        button.remove();
+      }
+    }
   }
 
   document.addEventListener('click', (event) => {
@@ -258,6 +277,7 @@
   }, true);
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   addEventListener('resize', later);
+  document.addEventListener('byteboost-instagram-replaced', () => turn(false), { once: true });
   // The popup's switch for the video button also covers this one.
   chrome.storage.local.get({ videoButton: true }, (settings) => turn(settings.videoButton));
   chrome.storage.onChanged.addListener((changes) => { if (changes.videoButton) turn(changes.videoButton.newValue); });
