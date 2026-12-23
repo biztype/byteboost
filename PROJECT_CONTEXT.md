@@ -130,7 +130,8 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 ### Releasing a new version
 1. Run `node tools/check_release.cjs --set X.Y.Z`. It writes the version everywhere it is repeated.
    Describe the version in `CHANGELOG.md`; the check fails without an entry.
-2. Commit, tag `vX.Y.Z`, push the tag. The workflow refuses a tag that doesn't match the version.
+2. Get that onto `main`, then open Actions > Release > Run workflow and tick Publish. It creates the
+   tag `vX.Y.Z`. (Pushing the tag yourself also works; a tag that doesn't match the version is refused.)
 3. Windows and Linux are published once both build. The Mac app joins the same release when its
    build finishes; until then the Mac link gives the previous version. If GitHub had no free Mac
    ("not acquired by Runner"), open the run and choose Re-run failed jobs.
