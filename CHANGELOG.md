@@ -3,6 +3,12 @@
 Notable changes in each ByteBoost version. Downloads are on the
 [releases page](https://github.com/biztype/byteboost/releases).
 
+## 1.0.3
+
+### Added
+
+- **Instagram**: a download button beside Save on every post, for one photo, the whole set or a video.
+
 ## 1.0.2
 
 ### Added

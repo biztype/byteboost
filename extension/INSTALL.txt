@@ -21,6 +21,9 @@ Closed it with the x? It returns with the next video. To get it back sooner,
 click the ByteBoost toolbar icon and choose "Show the button again on this
 page", or right-click the page and use the ByteBoost menu.
 
+Instagram: each post has a ByteBoost button (the B with a thunderbolt) beside
+Save. It downloads the photo or video, or every slide of a post, at full size.
+
 Site access: ByteBoost requests access to all sites for download detection.
 For downloads that require sign-in, it can send the target site's cookies
 to the local desktop app. Enable it only where you want that access.
