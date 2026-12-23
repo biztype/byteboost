@@ -42,5 +42,6 @@ Firefox (version 128 or newer)
 Safari
   Not supported: Apple requires a Mac with Xcode to package Safari extensions.
 
-Updating: after a new version of ByteBoost, reload the extension on the
-extensions page (or load it again in Firefox).
+Updating: when ByteBoost is updated, the extension notices and loads its new
+version by itself soon after, as you browse. (On macOS and in Firefox, reload
+or load the new one yourself.)

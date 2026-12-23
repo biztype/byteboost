@@ -3,6 +3,7 @@
 mod bridge;
 mod browsers;
 mod checksum;
+mod extension;
 mod grabber;
 mod instance;
 mod mega;

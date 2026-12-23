@@ -73,12 +73,13 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 │     ├─ grabber.rs           Site grabber (link extraction and same-host crawl)
 │     ├─ checksum.rs          Hashing (MD5 hand-written, SHA via ring)
 │     ├─ scan.rs              Virus scanning (MpCmdRun / clamdscan / clamscan)
+│     ├─ extension.rs         Refreshes an older browser extension beside the app
 │     ├─ wake.rs              Lets the extension start a closed ByteBoost (native messaging, Windows)
 │     ├─ notify.rs            Windows tray icon (open, quit, keeps a closed window working), notifications (tray balloon, notify-send, osascript)
 │     ├─ instance.rs          Single instance + crash reports + error dialogs
 │     └─ update.rs            GitHub release check, self-update, yt-dlp update
 ├─ extension/                 Browser extension (manifest.json, background.js, content.js,
-│                             media.js, parcel.js = bridge client, popup.*, INSTALL.txt)
+│                             media.js, parcel.js = bridge client, update.js = loads new versions, popup.*, INSTALL.txt)
 ├─ extension-tests/           video-button.html: a test page for the "Download video" button
 ├─ build.cjs                  Windows build + packaging (Build/, Build/release/); `node build.cjs linux`
 ├─ linux/                     build.sh, install.sh, .desktop entry, README

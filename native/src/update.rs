@@ -2,7 +2,8 @@
 //!
 //! yt-dlp updates itself (`yt-dlp -U`); YouTube changes often enough that an old copy stops
 //! working. ByteBoost checks the latest GitHub release of the repository set in Settings,
-//! downloads its .exe and swaps it in after ByteBoost closes.
+//! downloads its .exe and swaps it in after ByteBoost closes. That happens by itself while
+//! ByteBoost waits by the clock with nothing to do, or when its window is closed.
 
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,15 @@ pub const OFFICIAL_REPOSITORY: &str = "biztype/byteboost";
 
 pub fn repository(setting: &str) -> &str {
     if setting.trim().is_empty() { OFFICIAL_REPOSITORY } else { setting }
+}
+
+/// Where GitHub answers. Only test builds can be pointed elsewhere.
+pub fn api() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(api) = std::env::var("BYTEBOOST_TEST_GITHUB") {
+        return api;
+    }
+    "https://api.github.com".into()
 }
 
 /// A version like "0.2.10" or "v0.2.10" as numbers, for comparing.
@@ -118,6 +128,9 @@ fn asset_for_this_system(name: &str) -> bool {
 /// Downloads the new exe next to the library and prepares a helper that swaps it in once
 /// ByteBoost has closed, then starts the new version. Returns the helper to run.
 pub fn prepare(release: &Release, storage: &Path, current_exe: &Path) -> Result<PathBuf, String> {
+    // Find out now, not after closing, that the program can't be replaced.
+    let place = current_exe.parent().ok_or("Couldn't find ByteBoost's folder.")?;
+    tempfile::tempfile_in(place).map_err(|error| format!("ByteBoost can't change its folder {}: {error}", place.display()))?;
     let folder = storage.join("update");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let new_exe = folder.join(if cfg!(windows) { "ByteBoost-new.exe" } else { "ByteBoost-new" });
@@ -149,7 +162,7 @@ pub fn prepare(release: &Release, storage: &Path, current_exe: &Path) -> Result<
         let script = format!(
             "#!/bin/sh\n# Waits for ByteBoost to close, swaps in the new version, then starts it.\n\
              while kill -0 {pid} 2>/dev/null; do sleep 1; done\n\
-             mv -f '{new}' '{exe}' && exec '{exe}'\n",
+             mv -f '{new}' '{exe}'\n[ \"$1\" = none ] || exec '{exe}' $1\n",
             pid = std::process::id(),
             new = new_exe.display(),
             exe = current_exe.display()
@@ -160,9 +173,11 @@ pub fn prepare(release: &Release, storage: &Path, current_exe: &Path) -> Result<
     #[allow(unreachable_code)]
     let helper = folder.join("apply-update.cmd");
     let script = format!(
-        "@echo off\r\nrem Waits for ByteBoost to close, swaps in the new version, then starts it.\r\n\
-         for /l %%i in (1,1,30) do (\r\n  move /y \"{new}\" \"{exe}\" >nul 2>&1 && goto done\r\n  timeout /t 1 /nobreak >nul\r\n)\r\n\
-         exit /b 1\r\n:done\r\nstart \"\" \"{exe}\"\r\n",
+        // "timeout" refuses to wait without a console, so ping does. Without the swap the old
+        // version starts again.
+        "@echo off\r\nchcp 65001 >nul\r\nrem Waits for ByteBoost to close, swaps in the new version, then starts it.\r\n\
+         for /l %%i in (1,1,60) do (\r\n  move /y \"{new}\" \"{exe}\" >nul 2>&1 && goto done\r\n  ping -n 2 127.0.0.1 >nul\r\n)\r\n\
+         :done\r\nif \"%~1\"==\"none\" exit /b\r\nstart \"\" \"{exe}\" %~1\r\n",
         new = new_exe.display(),
         exe = current_exe.display()
     );
@@ -175,13 +190,28 @@ fn sha256_of(path: &Path) -> std::io::Result<String> {
     Ok(digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// How ByteBoost starts again after an update.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Restart {
+    Window,
+    /// Out of sight by the clock, as it was.
+    Hidden,
+    No,
+}
+
 /// Runs the helper in the background; ByteBoost should close right after.
-pub fn launch(helper: &Path) -> std::io::Result<()> {
+pub fn launch(helper: &Path, restart: Restart) -> std::io::Result<()> {
     let mut command = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
     if cfg!(windows) {
         command.arg("/c");
     }
-    command.arg(helper).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    command.arg(helper);
+    match restart {
+        Restart::Window => {}
+        Restart::Hidden => _ = command.arg("--hidden"),
+        Restart::No => _ = command.arg("none"),
+    }
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

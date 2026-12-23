@@ -4,6 +4,8 @@
 (() => {
   if (window.__byteboostMega || window.top !== window) return;
   window.__byteboostMega = true;
+  // After an update the new version takes over from the one that was already in this page.
+  document.dispatchEvent(new Event('byteboost-mega-replaced'));
 
   const LINK = /^\/(?:file|folder|embed)\/[\w-]{8}$|^\/$/;
   const hasKey = () => LINK.test(location.pathname) && /^#(?:!|F!)?[\w!/-]{20,}/.test(location.hash);
@@ -40,7 +42,7 @@
   button.addEventListener('click', () => {
     show('busy', 'Sending…');
     chrome.runtime.sendMessage({ type: 'byteboost-mega', url: location.href }, (reply) => {
-      if (chrome.runtime.lastError || !reply) return show('error', 'ByteBoost extension needs a reload');
+      if (chrome.runtime.lastError || !reply) return show('error', 'ByteBoost was updated. Reload this page.');
       if (reply.ok) show('ok', 'Sent to ByteBoost');
       else show('error', reply.error || 'Could not reach ByteBoost');
     });
@@ -53,6 +55,12 @@
   // MEGA changes pages without reloading, so watch the address.
   addEventListener('hashchange', update);
   addEventListener('popstate', update);
-  setInterval(update, 1000);
+  const timer = setInterval(update, 1000);
   update();
+  document.addEventListener('byteboost-mega-replaced', () => {
+    clearInterval(timer);
+    removeEventListener('hashchange', update);
+    removeEventListener('popstate', update);
+    host.remove();
+  }, { once: true });
 })();

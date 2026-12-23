@@ -3,6 +3,8 @@
 (() => {
   if (window.__parcelVideoButton) return;
   window.__parcelVideoButton = true;
+  // After an update the new version takes over from the one that was already in this page.
+  document.dispatchEvent(new Event('byteboost-video-replaced'));
 
   let enabled = true;
   let known = []; // whole media files the background worker saw this tab load
@@ -320,7 +322,7 @@
         ? { type: 'parcel-download', url: item.url, quality: item.quality }
         : { type: 'parcel-download', url: item.url, name: item.name, mediaType: item.type, title: document.title, referrer: location.href },
       (reply) => {
-        if (chrome.runtime.lastError || !reply) return flash('error', 'ByteBoost extension restarted, try again');
+        if (chrome.runtime.lastError || !reply) return flash('error', 'ByteBoost was updated. Reload this page.');
         if (reply.ok) flash('sent', 'Sent to ByteBoost');
         else flash('error', reply.error || 'Could not reach ByteBoost');
       },
@@ -372,6 +374,12 @@
     go.title = 'Later: click the ByteBoost icon in the toolbar, then "Show the button again"';
     undoTimer = setTimeout(hide, 4000);
   });
+
+  document.addEventListener('byteboost-video-replaced', () => {
+    enabled = false;
+    hide();
+    host.remove();
+  }, { once: true });
 
   // Lets the extension's tests check which files a player offers.
   if (window.__parcelTesting) Object.assign(window, { __parcelChoices: choices, __parcelShadow: shadow });
