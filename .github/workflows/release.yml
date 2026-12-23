@@ -58,7 +58,8 @@ jobs:
 
   macos:
     needs: checks
-    runs-on: macos-latest
+    # GitHub often has no free arm64 Mac, which stopped releases. This one builds for both kinds of Mac.
+    runs-on: macos-15-intel
     env:
       HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
