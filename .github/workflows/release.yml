@@ -1,13 +1,8 @@
-# Builds ByteBoost for Windows, Linux and macOS and attaches everything to a GitHub release
+# Builds ByteBoost for Windows and Linux and attaches everything to a GitHub release
 # (which ByteBoost's auto-update reads). Two ways to publish: push a version tag (v1.2.3), or run
 # it from the Actions tab with "Publish" ticked, which creates the tag. Unticked, it only builds.
-# Windows and Linux are published together once both build. The Mac app joins the same release when
-# its build finishes, because GitHub sometimes has no free Mac for hours; until then the Mac link
-# gives the previous version. If the Mac job failed, open the run and choose "Re-run failed jobs".
-#
-# Optional repository secrets for a signed, notarized Mac app:
-#   MACOS_CERTIFICATE (base64 .p12), MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY,
-#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+# The Mac app is built by macos.yml, which this starts at the end and which adds the app to the same
+# release. GitHub sometimes has no free Mac for hours; until then the Mac link gives the previous one.
 name: Release
 
 on:
@@ -22,6 +17,7 @@ on:
 
 permissions:
   contents: write
+  actions: write  # to start macos.yml
 
 jobs:
   checks:
@@ -74,40 +70,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         with: { name: linux, path: Build/linux/* }
 
-  macos:
-    needs: checks
-    # GitHub often has no free arm64 Mac, which stopped releases. This one builds for both kinds of Mac.
-    runs-on: macos-15-intel
-    env:
-      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
-    steps:
-      - uses: actions/checkout@v6
-      - run: rustup update stable
-      - run: cargo test --manifest-path native/Cargo.toml --locked
-      - name: Import the signing certificate
-        if: env.HAS_CERTIFICATE == 'true'
-        env:
-          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
-          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
-        run: |
-          echo "$MACOS_CERTIFICATE" | base64 --decode > cert.p12
-          security create-keychain -p ci build.keychain
-          security default-keychain -s build.keychain
-          security unlock-keychain -p ci build.keychain
-          security import cert.p12 -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
-          rm cert.p12
-          xcrun notarytool store-credentials byteboost --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
-          echo "MACOS_NOTARY_PROFILE=byteboost" >> "$GITHUB_ENV"
-      - run: sh macos/build.sh
-        env:
-          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
-      - uses: actions/upload-artifact@v6
-        with: { name: macos, path: Build/macos/*.* }
-
   release:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
     needs: [checks, windows, linux]
@@ -138,6 +100,7 @@ jobs:
           gh release download --pattern '*macos.dmg' --dir previous
           cp "$(ls previous/*macos.dmg | head -1)" files/ByteBoost-macos.dmg
       - uses: softprops/action-gh-release@v3
+        id: published
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
@@ -151,20 +114,8 @@ jobs:
             Until then, `ByteBoost-macos.dmg` is the previous version.
       - name: Every download link in the documents opens
         run: node tools/check_release.cjs --online
-
-  macos-release:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
-    needs: [checks, macos, release]
-    runs-on: ubuntu-latest
-    env:
-      TAG: ${{ needs.checks.outputs.tag }}
-    steps:
-      - uses: actions/download-artifact@v7
-        with: { name: macos, path: files }
-      - name: Add the Mac app to the release
+      - name: Build the Mac app
+        if: always() && steps.published.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          cp "files/ByteBoost-${TAG#v}-macos.dmg" files/ByteBoost-macos.dmg
-          gh release upload "$TAG" files/* --clobber
+        run: gh workflow run macos.yml --ref "$GITHUB_REF_NAME"
