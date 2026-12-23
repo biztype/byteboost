@@ -12,6 +12,9 @@ Notable changes in each ByteBoost version. Downloads are on the
   never interrupts a download. Settings can turn this off.
 - The browser extension updates itself along with ByteBoost (Windows and Linux). This works from this
   version on: reload the extension by hand once to get it.
+- Tick several downloads to resume, pause or remove them together, move them to a queue, or set their
+  priority or speed limit. Right-clicking one of them offers the same. Downloads resumed together
+  start only as many at a time as Settings allows.
 
 ### Changed
 
@@ -27,6 +30,7 @@ Notable changes in each ByteBoost version. Downloads are on the
   hid its Download button. Each link now takes one row, in a box that scrolls.
 - Instagram's Save stays inside the post even when another extension adds a button to the same row.
 - The Instagram button stays beside Save on opened posts too; it goes below only when there is no room.
+- The texts in the four cards at the top no longer overlap in a small window.
 - Small videos from a link such as `clip.webm` keep that file type instead of being named `.mp4`.
 - Chrome no longer shows a "Warnings" label for the extension. Firefox has its own package now.
 
