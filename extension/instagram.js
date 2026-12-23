@@ -90,9 +90,9 @@
   // ---- The button.
 
   const STYLE = `
-    :host { all: initial; position: relative; display: flex; flex: none; font: 600 12.5px/1.35 "Segoe UI", system-ui, sans-serif; }
+    :host { all: initial; position: relative; display: flex; flex: none; margin-right: -8px; font: 600 12.5px/1.35 "Segoe UI", system-ui, sans-serif; }
     /* No room beside Save: sit right under it, so Save stays where Instagram put it. */
-    :host([below]) { position: absolute; top: 100%; right: 0; z-index: 1; }
+    :host([below]) { position: absolute; top: 100%; right: 0; margin: 0; z-index: 1; }
     :host([below]) .go { height: 28px; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
     .go { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; color: inherit; border-radius: 8px; }
@@ -219,13 +219,18 @@
     const edge = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
     // The icon itself: its button has empty space around it that may stick out.
     const end = () => (save.querySelector('svg') || save).getBoundingClientRect().right;
+    const left = bar.getBoundingClientRect().left;
+    const room = () => (edge - left) / (end() - left);
     if (end() <= edge + 1) return;
+    // A little too tight: draw the row slightly smaller, so the button stays beside Save.
+    if (room() >= 0.88) {
+      bar.style.zoom = room().toFixed(3);
+      return;
+    }
     if (getComputedStyle(host.parentElement).position === 'static') host.parentElement.style.position = 'relative';
     host.setAttribute('below', '');
-    // Another extension's button can still push Save out: draw the whole row a little smaller.
-    const left = bar.getBoundingClientRect().left;
-    const zoom = (edge - left) / (end() - left);
-    if (zoom < 1) bar.style.zoom = Math.max(zoom, 0.8).toFixed(3);
+    // Another extension's button can still push Save out.
+    if (room() < 1) bar.style.zoom = Math.max(room(), 0.8).toFixed(3);
   }
 
   function scan() {
