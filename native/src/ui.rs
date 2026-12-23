@@ -2498,18 +2498,33 @@ impl Desktop {
     fn add_form(&mut self, ui: &mut egui::Ui, form: &mut AddDialog) -> bool {
         segmented(ui, &["Links"], 0);
         ui.add_space(8.0);
-        let links = ui.add(
-            egui::TextEdit::multiline(&mut form.links)
-                .font(egui::TextStyle::Monospace)
-                .desired_rows(5)
-                .desired_width(f32::INFINITY)
-                .margin(Margin::same(9))
-                .hint_text("Links, one per line: web links, magnet links or .torrent links…"),
-        );
-        if form.focus {
-            links.request_focus();
-            form.focus = false;
-        }
+        // One row per link, however long, in a box that scrolls: the buttons below must stay on
+        // the screen (links to photos can be several hundred letters long).
+        let typing = egui::Id::new("add-links");
+        let outline = if ui.memory(|memory| memory.has_focus(typing)) { CYAN() } else { surface(48, 48, 48) };
+        Frame::new().fill(FIELD()).stroke(Stroke::new(1.0_f32, outline)).corner_radius(6).inner_margin(Margin::same(9)).show(ui, |ui| {
+            egui::ScrollArea::both().id_salt("add-links-scroll").max_height(76.0).min_scrolled_height(76.0).auto_shrink([false, false]).show(ui, |ui| {
+                let mut one_row_each = |ui: &egui::Ui, text: &str, _: f32| {
+                    let font = egui::TextStyle::Monospace.resolve(ui.style());
+                    ui.fonts(|fonts| fonts.layout_no_wrap(text.to_owned(), font, TEXT()))
+                };
+                let links = ui.add(
+                    egui::TextEdit::multiline(&mut form.links)
+                        .id(typing)
+                        .font(egui::TextStyle::Monospace)
+                        .frame(false)
+                        .margin(Margin::ZERO)
+                        .desired_rows(5)
+                        .desired_width(f32::INFINITY)
+                        .layouter(&mut one_row_each)
+                        .hint_text("Links, one per line: web links, magnet links or .torrent links…"),
+                );
+                if form.focus {
+                    links.request_focus();
+                    form.focus = false;
+                }
+            });
+        });
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let width = ui.available_width() - 34.0;
@@ -4552,6 +4567,15 @@ mod tests {
         let plain = dialog_heights(Dialog::Add(add_dialog()), 8);
         assert!(heights.windows(2).skip(2).all(|w| (w[0] - w[1]).abs() < 0.5), "{heights:?}");
         assert!(heights.last().unwrap() > plain.last().unwrap(), "the quality row is shown for YouTube links");
+    }
+
+    #[test]
+    fn many_long_links_do_not_make_the_form_taller() {
+        let mut dialog = add_dialog();
+        dialog.links = vec![format!("https://example.com/photo.jpg?key={}", "a1B2".repeat(150)); 10].join("\n");
+        let long = dialog_heights(Dialog::Add(dialog), 8);
+        let short = dialog_heights(Dialog::Add(add_dialog()), 8);
+        assert_eq!(long.last(), short.last());
     }
 
     #[test]
