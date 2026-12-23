@@ -257,6 +257,10 @@ pub struct Settings {
     /// Show the New Task dialog for downloads the browser extension sends (like IDM);
     /// when off they start straight away.
     pub browser_dialog: bool,
+    /// Closing the window keeps ByteBoost running by the clock (Windows).
+    pub close_to_tray: bool,
+    /// Whether the person has been told so.
+    pub tray_explained: bool,
     /// Limit the speed only during set hours, such as working hours.
     pub limit_schedule: SpeedSchedule,
     /// Pop up a Windows notification (with a sound) when a download finishes or fails.
@@ -408,6 +412,8 @@ impl Default for Settings {
             sidebar: "cyan".into(),
             theme: "dark".into(),
             browser_dialog: true,
+            close_to_tray: true,
+            tray_explained: false,
             limit_schedule: SpeedSchedule::default(),
             notify: true,
             notify_sound: true,

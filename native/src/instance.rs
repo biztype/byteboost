@@ -12,8 +12,8 @@ pub struct Instance {
 }
 
 /// Claims the single-instance marker. Returns None when ByteBoost is already open;
-/// that window is brought to the front.
-pub fn claim() -> Option<Instance> {
+/// that window is brought to the front, unless `quiet`.
+pub fn claim(quiet: bool) -> Option<Instance> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
@@ -21,7 +21,9 @@ pub fn claim() -> Option<Instance> {
         let name = wide("Local\\ByteBoost.SingleInstance");
         let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
         if !mutex.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-            show_running_window();
+            if !quiet {
+                show_running_window();
+            }
             return None;
         }
         Some(Instance { _mutex: mutex })
@@ -36,7 +38,9 @@ pub fn claim() -> Option<Instance> {
         match file.try_lock() {
             Ok(()) => Some(Instance { _lock: Some(file) }),
             Err(std::fs::TryLockError::WouldBlock) => {
-                show_running_window();
+                if !quiet {
+                    show_running_window();
+                }
                 None
             }
             Err(_) => Some(Instance { _lock: None }),

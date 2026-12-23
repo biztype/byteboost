@@ -16,6 +16,7 @@ mod transfer;
 mod ui;
 mod update;
 mod video;
+mod wake;
 mod ytdlp_setup;
 
 use eframe::egui;
@@ -33,6 +34,8 @@ struct Parcel {
     desktop: ui::Desktop,
     /// Frames left before a start with --minimized puts the window away.
     minimize_in: Option<u8>,
+    /// Started by the browser: drawing on until the window can hide behind the tray icon.
+    hide_in: Option<u8>,
     capture: Option<Capture>,
     _capture_storage: Option<tempfile::TempDir>,
 }
@@ -44,6 +47,7 @@ impl eframe::App for Parcel {
 
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.desktop.draw(context);
+        notify::drawn();
         // eframe shows the window after its first frame, so wait for that.
         match self.minimize_in {
             Some(0) => {
@@ -55,6 +59,16 @@ impl eframe::App for Parcel {
                 context.request_repaint();
             }
             None => {}
+        }
+        if let Some(frames) = self.hide_in {
+            // The first frame shows the window (off the screen); the tray icon takes a moment.
+            if frames < 100 && (notify::in_tray() || frames == 0) {
+                self.desktop.put_away(context);
+                self.hide_in = None;
+            } else {
+                self.hide_in = Some(frames - 1);
+                context.request_repaint_after(Duration::from_millis(16));
+            }
         }
         if let Some(capture) = &mut self.capture {
             context.request_repaint_after(Duration::from_millis(16));
@@ -100,7 +114,7 @@ fn save_picture(path: &Path, picture: &egui::ColorImage) -> image::ImageResult<(
 }
 
 /// The title-bar and taskbar icon, decoded from the bundled PNG.
-fn window_icon() -> Option<egui::IconData> {
+pub fn window_icon() -> Option<egui::IconData> {
     #[cfg(target_os = "macos")]
     let bytes = include_bytes!("../assets/byteboost-macos.png");
     #[cfg(not(target_os = "macos"))]
@@ -128,13 +142,23 @@ fn main() {
 }
 
 fn launch() -> Result<(), Box<dyn std::error::Error>> {
-    let mut args = std::env::args_os().skip(1);
+    let given: Vec<_> = std::env::args_os().skip(1).collect();
+    if wake::from_browser(&given) {
+        return Ok(wake::answer()?);
+    }
+    let mut args = given.into_iter();
     let mut minimized = false;
+    let mut hidden = false;
     let capture_file = match args.next() {
         None => None,
         // Used when Windows starts ByteBoost at sign-in: ready for the browser, out of the way.
         Some(flag) if flag == "--minimized" => {
             minimized = true;
+            None
+        }
+        // Used when the browser extension starts ByteBoost: only its download form shows.
+        Some(flag) if flag == "--hidden" => {
+            hidden = true;
             None
         }
         Some(flag) if flag == "--screenshot" => {
@@ -143,14 +167,14 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 .ok_or("Provide a PNG destination after --screenshot.")?;
             Some(std::path::absolute(path)?)
         }
-        Some(_) => return Err("Usage: parcel-downloads [--minimized | --screenshot <file.png>]".into()),
+        Some(_) => return Err("Usage: parcel-downloads [--minimized | --hidden | --screenshot <file.png>]".into()),
     };
     if args.next().is_some() {
-        return Err("Usage: parcel-downloads [--minimized | --screenshot <file.png>]".into());
+        return Err("Usage: parcel-downloads [--minimized | --hidden | --screenshot <file.png>]".into());
     }
     // Only one ByteBoost at a time: a second launch brings the open window forward.
     let _instance = if capture_file.is_none() {
-        match instance::claim() {
+        match instance::claim(hidden) {
             Some(held) => Some(held),
             None => return Ok(()),
         }
@@ -166,6 +190,9 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
         .with_resizable(true);
     if let Some(icon) = window_icon() {
         viewport = viewport.with_icon(icon);
+    }
+    if hidden {
+        viewport = viewport.with_position([-20000.0, -20000.0]).with_active(false);
     }
     let capture_storage = if let Some(path) = &capture_file {
         let parent = path
@@ -213,6 +240,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
                 let egui = context.egui_ctx.clone();
                 desktop.attach_bridge(bridge::start(move || egui.request_repaint()));
                 desktop.attach_notifier(notify::Notifier::start(model::APP_NAME));
+                desktop.register_with_browsers();
             }
             let capture = capture_file.map(|file| Capture {
                 file,
@@ -222,6 +250,7 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
             Ok(Box::new(Parcel {
                 desktop,
                 minimize_in: minimized.then_some(1),
+                hide_in: hidden.then_some(100),
                 capture,
                 _capture_storage: capture_storage,
             }))

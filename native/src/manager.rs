@@ -37,6 +37,8 @@ pub struct Manager {
     /// When each task waiting for an automatic retry should start again, and its queue.
     retry_at: HashMap<u64, (Instant, Option<u64>)>,
     lock: Option<File>,
+    /// File names the browser gave for links that are about to be added.
+    pub suggested: HashMap<String, String>,
     /// Virus-scan verdicts coming back from the scanner threads.
     scans: (mpsc::Sender<(u64, crate::model::ScanState, String)>, mpsc::Receiver<(u64, crate::model::ScanState, String)>),
     sender: mpsc::Sender<Completion>,
@@ -74,6 +76,7 @@ impl Manager {
             running: HashMap::new(),
             storage,
             attempts: HashMap::new(),
+            suggested: HashMap::new(),
             retry_at: HashMap::new(),
             lock,
             scans: mpsc::channel(),
@@ -241,6 +244,8 @@ impl Manager {
             let torrent = crate::torrent::is_torrent(url.as_str());
             let name = if !rename.trim().is_empty() {
                 clean_name(rename.trim())
+            } else if let Some(name) = self.suggested.remove(url.as_str()) {
+                clean_name(&name)
             } else if crate::mega::is_link(url.as_str()) {
                 crate::mega::placeholder_name(url.as_str())
             } else if torrent {
@@ -928,6 +933,17 @@ mod tests {
             .map(|job| (job.id, job.queue))
             .collect();
         assert_eq!(jobs, [(2, other), (1, other), (3, other)]);
+    }
+
+    #[test]
+    fn several_links_can_each_have_a_name() {
+        let storage = tempfile::tempdir().unwrap();
+        let mut manager = Manager::new(Some(storage.path().to_path_buf()));
+        manager.suggested.insert("https://example.com/b?x=1".into(), "nasa-1.jpg".into());
+        manager.add("https://example.com/a.zip\nhttps://example.com/b?x=1", storage.path(), false, 0, TaskOptions::default(), "").unwrap();
+        let names: Vec<_> = manager.library.downloads.iter().map(|job| job.name.as_str()).collect();
+        assert_eq!(names, ["a.zip", "nasa-1.jpg"]);
+        assert!(manager.suggested.is_empty());
     }
 
     #[test]

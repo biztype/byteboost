@@ -91,6 +91,9 @@
 
   const STYLE = `
     :host { all: initial; position: relative; display: flex; flex: none; font: 600 12.5px/1.35 "Segoe UI", system-ui, sans-serif; }
+    /* No room beside Save: sit right under it, so Save stays where Instagram put it. */
+    :host([below]) { position: absolute; top: 100%; right: 0; z-index: 1; }
+    :host([below]) .go { height: 28px; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
     .go { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; color: inherit; border-radius: 8px; }
     .go:hover { opacity: .6; }
@@ -149,7 +152,7 @@
       }
     }
 
-    const sendFiles = (files, done) => send({ type: 'byteboost-files', urls: files.map((file) => file.url), name: files.length === 1 ? files[0].name : '' }, done);
+    const sendFiles = (files, done) => send({ type: 'byteboost-files', files: files.map(({ url, name }) => ({ url, name })) }, done);
     const sendPost = (code) => send({ type: 'parcel-download', url: `${location.origin}/p/${code}/`, quality: '' }, 'Video sent to ByteBoost');
 
     function ask(files, index) {
@@ -207,7 +210,19 @@
 
   // ---- Finding the action bars: Like, Comment, Share… and Save, which is always last.
 
+  function fit(host) {
+    host.removeAttribute('below');
+    const save = host.nextElementSibling;
+    const bar = host.closest('section');
+    if (!save || !bar) return;
+    const edge = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
+    if (save.getBoundingClientRect().right <= edge + 1) return;
+    if (getComputedStyle(host.parentElement).position === 'static') host.parentElement.style.position = 'relative';
+    host.setAttribute('below', '');
+  }
+
   function scan() {
+    for (const host of document.querySelectorAll(TAG)) fit(host); // counts and other buttons change the room
     for (const bar of document.querySelectorAll('section')) {
       if (bar.querySelector(`${TAG}, section`)) continue;
       const icons = [...bar.querySelectorAll('svg[height="24"]')].filter((icon) => icon.closest('[role="button"], button'));
@@ -222,6 +237,7 @@
       row.insertBefore(host, cell);
       const style = getComputedStyle(row);
       if (!style.display.includes('flex') || style.flexDirection !== 'row') Object.assign(row.style, { display: 'flex', flexDirection: 'row', alignItems: 'center' });
+      fit(host);
     }
   }
 
@@ -241,6 +257,7 @@
     if (event.target.localName !== TAG) for (const close of closers) close();
   }, true);
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
+  addEventListener('resize', later);
   // The popup's switch for the video button also covers this one.
   chrome.storage.local.get({ videoButton: true }, (settings) => turn(settings.videoButton));
   chrome.storage.onChanged.addListener((changes) => { if (changes.videoButton) turn(changes.videoButton.newValue); });
