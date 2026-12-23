@@ -1,6 +1,6 @@
-# Builds ByteBoost for Windows, Linux and macOS when a version tag (v1.2.3) is pushed,
-# and attaches everything to a GitHub release (which ByteBoost's auto-update reads).
-# Run it by hand from the Actions tab to just build and download the files.
+# Builds ByteBoost for Windows, Linux and macOS and attaches everything to a GitHub release
+# (which ByteBoost's auto-update reads). Two ways to publish: push a version tag (v1.2.3), or run
+# it from the Actions tab with "Publish" ticked, which creates the tag. Unticked, it only builds.
 # Windows and Linux are published together once both build. The Mac app joins the same release when
 # its build finishes, because GitHub sometimes has no free Mac for hours; until then the Mac link
 # gives the previous version. If the Mac job failed, open the run and choose "Re-run failed jobs".
@@ -14,6 +14,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish this version (creates its tag and release)
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -21,12 +26,24 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
       - run: node tools/check_release.cjs
       - name: The tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: node tools/check_release.cjs --tag "$GITHUB_REF_NAME"
+      - name: Read the version
+        id: version
+        run: echo "tag=v$(sed -n 's/^version = "\([^"]*\)".*/\1/p' native/Cargo.toml | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Publishing by hand needs main and a new version
+        if: inputs.publish
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main || { echo "Run it on the main branch."; exit 1; }
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG"; then echo "$TAG already exists. Raise the version first."; exit 1; fi
 
   windows:
     needs: checks
@@ -92,9 +109,11 @@ jobs:
         with: { name: macos, path: Build/macos/*.* }
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [windows, linux]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    needs: [checks, windows, linux]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.checks.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -105,7 +124,7 @@ jobs:
       # A missing file stops the release here, before anything is published.
       - name: Add the names without a version
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           cp "files/ByteBoost-$version-Setup.exe" files/ByteBoost-Setup.exe
           cp "files/ByteBoost-$version-windows-x64.zip" files/ByteBoost-windows-x64.zip
           cp "files/ByteBoost-$version-linux-x86_64.tar.gz" files/ByteBoost-linux-x86_64.tar.gz
@@ -119,6 +138,8 @@ jobs:
           cp "$(ls previous/*macos.dmg | head -1)" files/ByteBoost-macos.dmg
       - uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ env.TAG }}
+          target_commitish: ${{ github.sha }}
           files: files/*
           fail_on_unmatched_files: true
           generate_release_notes: true
@@ -131,9 +152,11 @@ jobs:
         run: node tools/check_release.cjs --online
 
   macos-release:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: [macos, release]
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.publish
+    needs: [checks, macos, release]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.checks.outputs.tag }}
     steps:
       - uses: actions/download-artifact@v7
         with: { name: macos, path: files }
@@ -142,5 +165,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          cp "files/ByteBoost-${GITHUB_REF_NAME#v}-macos.dmg" files/ByteBoost-macos.dmg
-          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+          cp "files/ByteBoost-${TAG#v}-macos.dmg" files/ByteBoost-macos.dmg
+          gh release upload "$TAG" files/* --clobber
