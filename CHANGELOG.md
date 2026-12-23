@@ -23,7 +23,7 @@ Notable changes in each ByteBoost version. Downloads are on the
   SHA-256 when GitHub lists one.
 - The extension's popup said "not running" while ByteBoost was open.
 - The Linux installer left out the browser extension's folder.
-- Download links in the README no longer depend on one version.
+- Download links in the README no longer depend on one version, or on a Mac being free to build.
 
 ## 1.0.1
 
