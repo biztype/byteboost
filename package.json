@@ -3,9 +3,9 @@
   "private": true,
   "description": "ByteBoost: a free, open-source download manager for Windows, Linux and macOS, with a browser extension",
   "keywords": ["download-manager", "downloader", "idm-alternative", "browser-extension", "yt-dlp", "aria2", "torrent", "rust"],
-  "homepage": "https://github.com/biztype/download-manager",
-  "repository": { "type": "git", "url": "git+https://github.com/biztype/download-manager.git" },
-  "bugs": "https://github.com/biztype/download-manager/issues",
+  "homepage": "https://github.com/biztype/byteboost",
+  "repository": { "type": "git", "url": "git+https://github.com/biztype/byteboost.git" },
+  "bugs": "https://github.com/biztype/byteboost/issues",
   "license": "MIT",
   "scripts": {
     "build": "node build.cjs",

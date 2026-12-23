@@ -129,13 +129,14 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 ### Releasing a new version
 1. Run `node tools/check_release.cjs --set X.Y.Z`. It writes the version everywhere it is repeated.
+   Describe the version in `CHANGELOG.md`; the check fails without an entry.
 2. Commit, tag `vX.Y.Z`, push the tag. The workflow refuses a tag that doesn't match the version.
 3. Wait for the Release workflow to turn green. Nothing is published unless all three systems
    build, so a failure leaves the previous release, and the README links, working. If GitHub had
    no free machine ("not acquired by Runner"), open the run and choose Re-run failed jobs.
 4. README links use `releases/latest/download/<name without version>`; the workflow publishes
    those copies and then checks that every link opens. Never link to a fixed version.
-5. The app's auto-update reads `releases/latest` of `biztype/download-manager`, or of the repo set
+5. The app's auto-update reads `releases/latest` of `biztype/byteboost`, or of the repo set
    in Options → Updates, and checks the file against the SHA-256 GitHub lists for it.
    Windows picks the `.exe` asset, Linux `ByteBoost-linux-x86_64`, macOS opens the release page.
 

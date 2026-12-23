@@ -5,8 +5,8 @@
 <h1 align="center">ByteBoost: free, open-source download manager</h1>
 
 <p align="center">
-  <a href="https://github.com/biztype/download-manager/releases/latest"><img src="https://img.shields.io/github/v/release/biztype/download-manager?label=release" alt="Latest release"></a>
-  <a href="https://github.com/biztype/download-manager/actions/workflows/ci.yml"><img src="https://github.com/biztype/download-manager/actions/workflows/ci.yml/badge.svg?branch=main" alt="Test status"></a>
+  <a href="https://github.com/biztype/byteboost/releases/latest"><img src="https://img.shields.io/github/v/release/biztype/byteboost?label=release" alt="Latest release"></a>
+  <a href="https://github.com/biztype/byteboost/actions/workflows/ci.yml"><img src="https://github.com/biztype/byteboost/actions/workflows/ci.yml/badge.svg?branch=main" alt="Test status"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-2563eb" alt="Windows, Linux and macOS">
 </p>
@@ -26,12 +26,12 @@ These links always give you the latest version:
 
 | System | File |
 | --- | --- |
-| Windows 10 and 11 | [Installer (.exe)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-Setup.exe) or [portable app (.zip)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-windows-x64.zip) |
-| Linux, 64-bit | [Archive (.tar.gz)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-linux-x86_64.tar.gz), then run `./install.sh` |
-| macOS 11 or newer | [Disk image (.dmg)](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-macos.dmg) for Apple silicon and Intel |
-| Browser extension | Included with the app. Also as a [.zip](https://github.com/biztype/download-manager/releases/latest/download/ByteBoost-extension.zip) |
+| Windows 10 and 11 | [Installer (.exe)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-Setup.exe) or [portable app (.zip)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-windows-x64.zip) |
+| Linux, 64-bit | [Archive (.tar.gz)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-linux-x86_64.tar.gz), then run `./install.sh` |
+| macOS 11 or newer | [Disk image (.dmg)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-macos.dmg) for Apple silicon and Intel |
+| Browser extension | Included with the app. Also as a [.zip](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-extension.zip) |
 
-Checksums, release notes and older versions are on the [releases page](https://github.com/biztype/download-manager/releases).
+Checksums, release notes and older versions are on the [releases page](https://github.com/biztype/byteboost/releases).
 The builds are not signed yet, so Windows or macOS may warn you the first time. See the
 [Windows](./release/README.txt), [Linux](./linux/README.txt) and [macOS](./macos/README.txt) notes.
 
@@ -88,7 +88,7 @@ new versions of itself and yt-dlp; you can turn that off in Settings.
 ### How ready is it on Linux and macOS?
 
 Windows is the most tested. Linux and macOS have had less real-world use, so
-[reports from those systems](https://github.com/biztype/download-manager/issues) help a lot.
+[reports from those systems](https://github.com/biztype/byteboost/issues) help a lot.
 
 ## Contribute
 
@@ -98,6 +98,9 @@ You don't need to be a Rust expert. Useful ways to help:
 - Report a site or file that does not download.
 - Improve the documents or the browser extension (plain JavaScript).
 - Pick something from the [ideas list](./.github/CONTRIBUTING.md#ideas-to-start-with).
+
+Please follow the [code of conduct](./.github/CODE_OF_CONDUCT.md). What changed in each version is in the
+[changelog](./CHANGELOG.md).
 
 Start with the [contributing guide](./.github/CONTRIBUTING.md). If ByteBoost is useful to you, a
 star helps other people find it.
