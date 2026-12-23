@@ -176,6 +176,7 @@ def main():
     # The mark drawn inside the browser buttons (small drawing) and the phone page.
     for script in ("content.js", "mega.js"):
         set_path(ROOT / "extension" / script, "byteboost-mark", for_size(16))
+    set_path(ROOT / "extension" / "instagram.js", "byteboost-mark", for_size(32))
     set_path(ROOT / "native" / "src" / "remote.rs", "byteboost-mark", for_size(64))
     print("Icons written.")
 

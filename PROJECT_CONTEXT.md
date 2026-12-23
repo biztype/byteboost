@@ -13,7 +13,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 
 | | |
 |---|---|
-| Version | 1.0.2 (`native/Cargo.toml`) |
+| Version | 1.0.3 (`native/Cargo.toml`) |
 | Language | Rust (2021 edition), single native executable, no runtime needed |
 | UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
 | Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |
@@ -37,6 +37,8 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
   (`TransferError::Folder`). MEGA's transfer quota is respected, not bypassed: HTTP 509 / error -17
   becomes `TransferError::Quota`, and the manager waits (MEGA's `X-MEGA-Time-Left`, else 30 min)
   and retries automatically, keeping the parts. The extension's `mega.js` adds a button on mega.nz pages.
+- Instagram: `extension/instagram.js` adds a button beside Save on each post. It reads the post's full-size files from
+  the same address Instagram's website uses (`/api/v1/media/<id>/info/`), and falls back to the photo on the page.
 - **Browser extension**: catches browser downloads, adds a "Download video" button on pages.
 - **Site grabber**: crawls a site and lists its files to pick from.
 - **Batch links** with patterns (`file[01-20].zip`), **duplicate check**, **checksum** check (MD5/SHA-1/SHA-256/SHA-512).
