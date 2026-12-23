@@ -38,6 +38,25 @@ export async function ping() {
   }
 }
 
+let starting = null;
+
+/** Starts the ByteBoost app when it is closed (Windows; see native/src/wake.rs). True once it answers. */
+function startApp() {
+  starting ??= (async () => {
+    try {
+      await chrome.runtime.sendNativeMessage('tech.biztype.byteboost', { start: true });
+    } catch {
+      return false; // Not registered: another system, or an extension kept in another folder.
+    }
+    for (let tries = 0; tries < 60; tries += 1) {
+      if (await ping()) return true;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    return false;
+  })().finally(() => { starting = null; });
+  return starting;
+}
+
 async function cookiesFor(url) {
   try {
     const cookies = await chrome.cookies.getAll({ url });
@@ -48,25 +67,30 @@ async function cookiesFor(url) {
 }
 
 /** Hands links to Parcel with the cookies and referrer the browser would have used. */
-export async function sendToParcel(urls, { filename = '', referrer = '', quality = '' } = {}) {
+export async function sendToParcel(urls, { filename = '', names = {}, referrer = '', quality = '' } = {}) {
   const links = [...new Set(urls.filter((url) => /^(https?:\/\/|magnet:\?)/i.test(url)))];
   if (links.length === 0) throw new Error('There are no web links to download.');
   const body = {
     urls: links,
     filename,
+    names,
     referrer,
     // MEGA links need no cookies: the key is in the link.
     cookies: /^https?:\/\/(www\.)?mega\.(nz|io|co\.nz)\//i.test(links[0]) ? '' : await cookiesFor(links[0]),
     userAgent: navigator.userAgent,
     quality,
   };
+  const post = () => fetch(`${PARCEL}/download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(4000),
+  });
   let reply;
   try {
-    reply = await fetch(`${PARCEL}/download`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(4000),
+    reply = await post().catch(async (error) => {
+      if (!(await startApp())) throw error;
+      return post();
     });
   } catch {
     throw new Error('ByteBoost is not running. Open ByteBoost and try again.');

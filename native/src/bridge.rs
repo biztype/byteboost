@@ -40,6 +40,8 @@ pub struct Handoff {
     pub urls: Vec<String>,
     /// File name the browser picked, used when a single link is sent.
     pub filename: String,
+    /// File names for some of several links, by link.
+    pub names: BTreeMap<String, String>,
     pub referrer: String,
     /// The site's cookies as a `Cookie` header value.
     pub cookies: String,
@@ -182,14 +184,20 @@ pub fn parse(body: &[u8]) -> Result<Handoff, String> {
     if !crate::video::QUALITIES.iter().any(|(value, _)| *value == handoff.quality) {
         handoff.quality.clear();
     }
-    handoff.filename = handoff
-        .filename
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
+    handoff.filename = only_name(&handoff.filename);
+    handoff.names = std::mem::take(&mut handoff.names)
+        .into_iter()
+        .filter(|(link, _)| handoff.urls.iter().any(|url| url == link.trim()))
+        .map(|(link, name)| (link.trim().to_owned(), only_name(&name)))
+        .filter(|(_, name)| !name.is_empty())
+        .collect();
     Ok(handoff)
+}
+
+/// A file name without any folders or line breaks.
+fn only_name(text: &str) -> String {
+    let name = text.rsplit(['/', '\\']).next().unwrap_or_default();
+    name.replace(['\r', '\n'], "").trim().to_owned()
 }
 
 fn respond(stream: &mut impl Write, status: u16, origin: &str, error: Option<String>) -> std::io::Result<()> {
@@ -242,7 +250,7 @@ mod tests {
         let handoffs = serve(listener, move || {
             counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         });
-        let body = r#"{"urls":["https://example.com/a.zip","javascript:alert(1)"],"filename":"C:\\evil\\a.zip","referrer":"https://example.com/","cookies":"id=1\r\nX: y","userAgent":"Test"}"#;
+        let body = r#"{"urls":["https://example.com/a.zip","javascript:alert(1)"],"filename":"C:\\evil\\a.zip","names":{"https://example.com/a.zip":"..\\up\\first.zip","https://example.com/other":"x"},"referrer":"https://example.com/","cookies":"id=1\r\nX: y","userAgent":"Test"}"#;
         let post = |origin: &str| {
             format!(
                 "POST /download HTTP/1.1\r\nHost: 127.0.0.1\r\n{origin}Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
@@ -276,6 +284,7 @@ mod tests {
         let handoff = handoffs.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(handoff.urls, vec!["https://example.com/a.zip"]);
         assert_eq!(handoff.filename, "a.zip");
+        assert_eq!(handoff.names.into_iter().collect::<Vec<_>>(), [("https://example.com/a.zip".to_owned(), "first.zip".to_owned())]);
         assert_eq!(handoff.cookies, "id=1X: y");
         assert_eq!(handoff.user_agent, "Test");
         assert!(handoffs.try_recv().is_err(), "refused requests queue nothing");

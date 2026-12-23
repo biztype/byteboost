@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.3"
+  #define AppVersion "1.0.4"
 #endif
 
 [Setup]
@@ -53,6 +53,14 @@ Name: "{autodesktop}\ByteBoost"; Filename: "{app}\ByteBoost.exe"; WorkingDir: "{
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ByteBoost"; ValueData: """{app}\ByteBoost.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: startup
 ; Installing again with the box unticked turns it off.
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "ByteBoost"; Flags: deletevalue; Tasks: not startup
+; ByteBoost registers itself so its extension can start it (native/src/wake.rs); removed with it.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Chromium\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Vivaldi\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Opera Software\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\tech.biztype.byteboost"; Flags: dontcreatekey uninsdeletekey
 
 [Run]
 Filename: "{app}\ByteBoost.exe"; Description: "Launch ByteBoost"; Flags: nowait postinstall skipifsilent
@@ -73,7 +81,7 @@ end;
 
 function InitializeUninstall(): Boolean;
 begin
-  Result := WaitUntilClosed('ByteBoost is open. Close it, then click OK to uninstall.');
+  Result := WaitUntilClosed('ByteBoost is running. Right-click its icon by the clock and choose Quit, then click OK to uninstall.');
 end;
 
 { Setup closes the installed copy by itself. A copy run from another folder, such as
@@ -81,5 +89,5 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
-    WaitUntilClosed('Another copy of ByteBoost is still open. Close it, then click OK so the installed one can start.');
+    WaitUntilClosed('Another copy of ByteBoost is still running. Right-click its icon by the clock and choose Quit, then click OK so the installed one can start.');
 end;

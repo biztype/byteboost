@@ -1,6 +1,6 @@
 [package]
 name = "parcel-downloads"
-version = "1.0.3"
+version = "1.0.4"
 edition = "2021"
 description = "ByteBoost: a free, open-source download manager for Windows, Linux and macOS"
 license = "MIT"
@@ -28,7 +28,7 @@ url = "2"
 winit = { version = "0.30", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Security"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Security"] }
 
 # Release builds: fully optimised and smaller.
 [profile.release]

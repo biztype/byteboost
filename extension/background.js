@@ -47,7 +47,7 @@ function wanted(item, url, settings) {
 }
 
 // Like IDM: when the browser starts a download, hold it, hand it to Parcel, then drop the
-// browser's copy. If Parcel is not running the browser simply carries on.
+// browser's copy. If Parcel cannot be started the browser simply carries on.
 chrome.downloads.onCreated.addListener(async (item) => {
   const url = item.finalUrl || item.url;
   if (!/^https?:\/\//i.test(url) || item.byExtensionId || item.byExtensionName || item.state !== 'in_progress') return;
@@ -126,8 +126,10 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return true;
   }
   if (message.type === 'byteboost-files') {
-    // Instagram photos and slides: a single file gets a name, several are listed in the app.
-    sendToParcel(message.urls || [], { filename: message.name || '', referrer: 'https://www.instagram.com/' })
+    // Instagram photos and slides: [{ url, name }].
+    const files = message.files || [];
+    const names = Object.fromEntries(files.map((file) => [file.url, file.name]));
+    sendToParcel(files.map((file) => file.url), { filename: files.length === 1 ? files[0].name : '', names, referrer: 'https://www.instagram.com/' })
       .then(() => reply({ ok: true }))
       .catch((error) => reply({ ok: false, error: error.message }));
     return true;
