@@ -45,6 +45,7 @@ The builds are not signed yet, so Windows or macOS may warn you the first time. 
 - **Resume and retry:** continues after a lost connection, pause or restart when the server allows it.
 - **Browser extension:** catches downloads and shows a small button on videos.
 - **Video sites:** YouTube, Instagram, Pinterest, TikTok and more, through [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+- **Instagram photos:** a download button beside Save on every post, for one photo or the whole set at full size.
 - **Torrents and magnet links:** through [aria2](https://aria2.github.io).
 - **MEGA links:** public files and folders, respecting MEGA's transfer limits.
 - **Queues and schedules:** set start and stop times, priorities and speed limits.

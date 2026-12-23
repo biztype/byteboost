@@ -125,6 +125,13 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       .catch((error) => reply({ ok: false, error: error.message }));
     return true;
   }
+  if (message.type === 'byteboost-files') {
+    // Instagram photos and slides: a single file gets a name, several are listed in the app.
+    sendToParcel(message.urls || [], { filename: message.name || '', referrer: 'https://www.instagram.com/' })
+      .then(() => reply({ ok: true }))
+      .catch((error) => reply({ ok: false, error: error.message }));
+    return true;
+  }
   if (message.type === 'parcel-download' && message.quality !== undefined) {
     // YouTube: Parcel fetches the video with yt-dlp, which names the file after its title.
     sendToParcel([message.url], { referrer: '', quality: message.quality })
