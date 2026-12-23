@@ -9,6 +9,8 @@ Notable changes in each ByteBoost version. Downloads are on the
 
 - The New Task form no longer grows past the screen with long links, such as Instagram photos, which
   hid its Download button. Each link now takes one row, in a box that scrolls.
+- Instagram's Save stays inside the post even when another extension adds a button to the same row.
+- Chrome no longer shows a "Warnings" label for the extension. Firefox has its own package now.
 
 ## 1.0.4
 

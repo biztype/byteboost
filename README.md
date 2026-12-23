@@ -29,7 +29,7 @@ These links always give you the latest version:
 | Windows 10 and 11 | [Installer (.exe)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-Setup.exe) or [portable app (.zip)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-windows-x64.zip) |
 | Linux, 64-bit | [Archive (.tar.gz)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-linux-x86_64.tar.gz), then run `./install.sh` |
 | macOS 11 or newer | [Disk image (.dmg)](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-macos.dmg) for Apple silicon and Intel |
-| Browser extension | Included with the app. Also as a [.zip](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-extension.zip) |
+| Browser extension | Included with the app. Also as a [.zip](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-extension.zip), or [for Firefox](https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-extension-firefox.zip) |
 
 Checksums, release notes and older versions are on the [releases page](https://github.com/biztype/byteboost/releases).
 The builds are not signed yet, so Windows or macOS may warn you the first time. See the

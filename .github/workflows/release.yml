@@ -129,6 +129,7 @@ jobs:
           cp "files/ByteBoost-$version-windows-x64.zip" files/ByteBoost-windows-x64.zip
           cp "files/ByteBoost-$version-linux-x86_64.tar.gz" files/ByteBoost-linux-x86_64.tar.gz
           cp "files/ByteBoost-extension-$version.zip" files/ByteBoost-extension.zip
+          cp "files/ByteBoost-extension-firefox-$version.zip" files/ByteBoost-extension-firefox.zip
           test -f files/ByteBoost.exe && test -f files/ByteBoost-linux-x86_64  # used by auto-update
       - name: Keep the Mac link working until the new Mac app is added
         env:

@@ -215,10 +215,17 @@
     const save = host.nextElementSibling;
     const bar = host.closest('section');
     if (!save || !bar) return;
+    bar.style.zoom = '';
     const edge = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
-    if (save.getBoundingClientRect().right <= edge + 1) return;
+    // The icon itself: its button has empty space around it that may stick out.
+    const end = () => (save.querySelector('svg') || save).getBoundingClientRect().right;
+    if (end() <= edge + 1) return;
     if (getComputedStyle(host.parentElement).position === 'static') host.parentElement.style.position = 'relative';
     host.setAttribute('below', '');
+    // Another extension's button can still push Save out: draw the whole row a little smaller.
+    const left = bar.getBoundingClientRect().left;
+    const zoom = (edge - left) / (end() - left);
+    if (zoom < 1) bar.style.zoom = Math.max(zoom, 0.8).toFixed(3);
   }
 
   function scan() {
@@ -249,7 +256,12 @@
   function turn(on) {
     enabled = on;
     if (on) later();
-    else for (const button of document.querySelectorAll(TAG)) button.remove();
+    else {
+      for (const button of document.querySelectorAll(TAG)) {
+        button.closest('section')?.style.removeProperty('zoom');
+        button.remove();
+      }
+    }
   }
 
   document.addEventListener('click', (event) => {

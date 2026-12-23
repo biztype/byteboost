@@ -262,37 +262,14 @@ mod platform {
             ICON.set(Some((data, restarted)));
             add(&data);
 
-            // The put-away main window, and whether it has really gone from the screen yet.
-            let mut main: HWND = std::ptr::null_mut();
-            let mut gone = false;
-            let mut woken = std::time::Instant::now();
+            std::thread::spawn(|| keep_going());
             loop {
-                if HIDDEN.load(Ordering::SeqCst) {
-                    if main.is_null() {
-                        main = main_window();
-                    }
-                    if IsWindowVisible(main) == 0 {
-                        gone = true;
-                    } else if gone {
-                        // Starting ByteBoost again brought the window back.
-                        choose(Choice::Open);
-                    }
-                    // After a second without an answer, try again.
-                    if !WAKING.swap(true, Ordering::SeqCst) || woken.elapsed() > Duration::from_secs(1) {
-                        woken = std::time::Instant::now();
-                        PostMessageW(main, WM_PAINT, 0, 0);
-                    }
-                } else {
-                    main = std::ptr::null_mut();
-                    gone = false;
-                }
                 let mut msg: MSG = std::mem::zeroed();
                 while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                     TranslateMessage(&msg);
                     DispatchMessageW(&msg);
                 }
-                let fast = HIDDEN.load(Ordering::SeqCst) && BUSY.load(Ordering::SeqCst) && in_use();
-                match receiver.recv_timeout(Duration::from_millis(if fast { 15 } else if BUSY.load(Ordering::SeqCst) { 50 } else { 200 })) {
+                match receiver.recv_timeout(Duration::from_millis(200)) {
                     Ok(Message::Show(notice)) => show(&mut data, &notice),
                     Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {}
@@ -301,6 +278,38 @@ mod platform {
             IN_TRAY.store(false, Ordering::SeqCst);
             Shell_NotifyIconW(NIM_DELETE, &data);
             DestroyWindow(window);
+        }
+    }
+
+    /// Wakes the put-away main window. On its own thread, as the icon's open menu holds the other.
+    unsafe fn keep_going() {
+        let mut main: HWND = std::ptr::null_mut();
+        // Whether the window has really gone from the screen yet.
+        let mut gone = false;
+        let mut woken = std::time::Instant::now();
+        loop {
+            let hidden = HIDDEN.load(Ordering::SeqCst);
+            if hidden {
+                if main.is_null() {
+                    main = main_window();
+                }
+                if IsWindowVisible(main) == 0 {
+                    gone = true;
+                } else if gone {
+                    // Starting ByteBoost again brought the window back.
+                    choose(Choice::Open);
+                }
+                // After a second without an answer, try again.
+                if !WAKING.swap(true, Ordering::SeqCst) || woken.elapsed() > Duration::from_secs(1) {
+                    woken = std::time::Instant::now();
+                    PostMessageW(main, WM_PAINT, 0, 0);
+                }
+            } else {
+                main = std::ptr::null_mut();
+                gone = false;
+            }
+            let form = hidden && BUSY.load(Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(if form && in_use() { 15 } else if form { 50 } else { 200 }));
         }
     }
 
