@@ -81,14 +81,15 @@ pub fn check(api: &str, repository: &str, current: &str) -> Result<Option<Releas
         return Err("Set the GitHub repository (owner/name) that publishes ByteBoost releases.".into());
     }
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).user_agent(crate::model::DEFAULT_USER_AGENT).build();
-    let response = agent
-        .get(&format!("{api}/repos/{repository}/releases/latest"))
-        .set("Accept", "application/vnd.github+json")
-        .call()
-        .map_err(|error| match error {
-            ureq::Error::Status(404, _) => "That repository has no published releases yet.".to_owned(),
-            other => format!("Couldn't check for updates: {other}"),
-        })?;
+    let response = match agent.get(&format!("{api}/repos/{repository}/releases/latest")).set("Accept", "application/vnd.github+json").call() {
+        Ok(response) => response,
+        Err(ureq::Error::Status(404, _)) => return Err("That repository has no published releases yet.".into()),
+        // GitHub answers 60 of these questions an hour per internet connection, which an office
+        // shares. Its ordinary pages have no such limit.
+        Err(ureq::Error::Status(403 | 429, _)) => return check_page(if api == "https://api.github.com" { "https://github.com" } else { api }, repository, current),
+        Err(ureq::Error::Status(code, _)) => return Err(format!("Couldn't check for updates: GitHub answered {code}. ByteBoost tries again later.")),
+        Err(_) => return Err("Couldn't reach GitHub to check for updates. Is the internet working?".into()),
+    };
     let text = response.into_string().map_err(|error| format!("Couldn't read GitHub's reply: {error}"))?;
     let release: GithubRelease = serde_json::from_str(&text).map_err(|error| format!("Unexpected reply from GitHub: {error}"))?;
     if !is_newer(&release.tag_name, current) {
@@ -113,6 +114,36 @@ pub fn check(api: &str, repository: &str, current: &str) -> Result<Option<Releas
         notes: release.body,
         page: release.html_url,
     }))
+}
+
+/// The same from the release page, which leads to the newest version, and the list of checksums
+/// published with it.
+fn check_page(site: &str, repository: &str, current: &str) -> Result<Option<Release>, String> {
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).user_agent(crate::model::DEFAULT_USER_AGENT).redirects(0).build();
+    let busy = |_: ureq::Error| "GitHub is busy. ByteBoost checks for updates again later.".to_owned();
+    let latest = agent.get(&format!("{site}/{repository}/releases/latest")).call().map_err(busy)?;
+    let page = latest.header("Location").unwrap_or_default().to_owned();
+    let Some((_, tag)) = page.rsplit_once("/releases/tag/") else {
+        return Err("That repository has no published releases yet.".into());
+    };
+    if !is_newer(tag, current) {
+        return Ok(None);
+    }
+    let version = tag.trim_start_matches(['v', 'V']).to_owned();
+    if cfg!(target_os = "macos") {
+        return Ok(Some(Release { version, download: page.clone(), sha256: None, notes: String::new(), page }));
+    }
+    let files = format!("{site}/{repository}/releases/download/{tag}");
+    let list = if cfg!(windows) { "SHA256SUMS.txt" } else { "SHA256SUMS-linux.txt" };
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).user_agent(crate::model::DEFAULT_USER_AGENT).build();
+    let sums = agent.get(&format!("{files}/{list}")).call().map_err(busy)?.into_string().map_err(|error| format!("Couldn't read GitHub's reply: {error}"))?;
+    let (sum, name) = sums
+        .lines()
+        .filter_map(|line| line.split_once(char::is_whitespace))
+        .map(|(sum, name)| (sum, name.trim().trim_start_matches('*')))
+        .find(|(sum, name)| sum.len() == 64 && asset_for_this_system(name))
+        .ok_or_else(|| format!("Release {tag} has nothing to install for this system."))?;
+    Ok(Some(Release { version, download: format!("{files}/{name}"), sha256: Some(sum.to_ascii_lowercase()), notes: String::new(), page }))
 }
 
 /// The release file for this system: ByteBoost.exe on Windows, ByteBoost-linux-x86_64 on Linux.
@@ -296,6 +327,49 @@ mod tests {
         assert_eq!(summarise_ytdlp("Latest version: stable@2026.12.20\nUpdating to stable@2026.12.20 ...\nUpdated yt-dlp to stable@2026.12.20", true).unwrap(), "Updated yt-dlp to stable@2026.12.20");
         assert!(summarise_ytdlp("Current version: stable@2026.12.06\nyt-dlp is up to date (stable@2026.12.06)", true).unwrap().contains("up to date"));
         assert!(summarise_ytdlp("ERROR: Unable to write to C:\\x", false).is_err());
+    }
+
+    #[test]
+    fn uses_the_release_page_when_github_answers_no_more_questions() {
+        let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let site = format!("http://{}", listener.local_addr().unwrap());
+        let sum = "AB".repeat(32);
+        let sums = format!("{}  ByteBoost-0.3.0-Setup.exe\n{sum}  ByteBoost.exe\n{sum}  ByteBoost-linux-{}\n", "00".repeat(32), std::env::consts::ARCH);
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut buffer = [0u8; 2048];
+                let n = stream.read(&mut buffer).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buffer[..n]).to_string();
+                let (head, body) = if request.starts_with("GET /repos/") {
+                    ("403 rate limit exceeded", "")
+                } else if request.starts_with("GET /me/byteboost/releases/latest ") {
+                    ("302 Found\r\nLocation: https://github.com/me/byteboost/releases/tag/v0.3.0", "")
+                } else if request.starts_with("GET /me/byteboost/releases/download/v0.3.0/SHA256SUMS") {
+                    ("200 OK", sums.as_str())
+                } else {
+                    ("302 Found\r\nLocation: https://github.com/me/empty/releases", "")
+                };
+                let _ = write!(stream, "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let release = check(&site, "me/byteboost", "0.1.0").unwrap().unwrap();
+        assert_eq!(release.version, "0.3.0");
+        if !cfg!(target_os = "macos") {
+            assert!(release.download.starts_with(&format!("{site}/me/byteboost/releases/download/v0.3.0/ByteBoost")), "{}", release.download);
+            assert_eq!(release.sha256, Some("ab".repeat(32)));
+        }
+        assert_eq!(check(&site, "me/byteboost", "0.3.0").unwrap(), None);
+        assert!(check(&site, "me/empty", "0.1.0").unwrap_err().contains("no published releases"));
+    }
+
+    /// Asks the real GitHub: cargo test asks_the_real -- --ignored
+    #[test]
+    #[ignore]
+    fn asks_the_real_release_page() {
+        let release = check_page("https://github.com", OFFICIAL_REPOSITORY, "0.0.1").unwrap().unwrap();
+        println!("{release:?}");
+        assert!(is_newer(&release.version, "1.0.0"));
+        assert!(cfg!(target_os = "macos") || release.sha256.is_some());
     }
 
     #[test]

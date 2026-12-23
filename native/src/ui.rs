@@ -311,12 +311,47 @@ struct AddDialog {
     priority: i8,
 }
 
-struct SettingsDialog {
+struct ScheduleDialog {
+    queue: u64,
+    schedule: Schedule,
+    error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Section {
+    General,
+    Appearance,
+    Downloads,
+    Network,
+    Browser,
+    Video,
+    Scheduler,
+    Updates,
+    About,
+}
+
+/// The menu in Settings: section, name, icon and its colour, and what is inside.
+const SECTIONS: [(Section, &str, &str, Color32, &str); 9] = [
+    (Section::General, "General", "home", Color32::from_rgb(240, 120, 140), "Save folder, window and notifications"),
+    (Section::Appearance, "Appearance", "palette", Color32::from_rgb(170, 130, 255), "Theme and sidebar colour"),
+    (Section::Downloads, "Downloads", "download", Color32::from_rgb(96, 140, 250), "How many at once, speed limits and retries"),
+    (Section::Network, "Network", "globe", Color32::from_rgb(140, 200, 90), "Proxy and timeouts"),
+    (Section::Browser, "Browser", "panel", Color32::from_rgb(45, 190, 200), "The download button in your browser"),
+    (Section::Video, "Video & torrents", "play", Color32::from_rgb(235, 110, 90), "The free tools ByteBoost uses for them"),
+    (Section::Scheduler, "Scheduler", "clock", Color32::from_rgb(96, 165, 250), "When each queue starts and stops"),
+    (Section::Updates, "Updates", "history", Color32::from_rgb(60, 190, 130), "New versions of ByteBoost and yt-dlp"),
+    (Section::About, "About", "info", Color32::from_rgb(235, 165, 60), "Version, files and licence"),
+];
+
+/// What the Settings page is editing. Changes are kept as soon as a field is left; an address
+/// that can't be right stays here with an error and the old one goes on.
+struct SettingsForm {
     value: Settings,
     folder: String,
-    schedule: Option<(u64, Schedule)>,
-    error: Option<String>,
-    tab: usize,
+    proxy: String,
+    folder_error: Option<String>,
+    proxy_error: Option<String>,
+    saved: Option<Instant>,
 }
 
 /// Adding the extension to a browser.
@@ -378,12 +413,11 @@ enum Dialog {
     Add(AddDialog),
     Grabber(GrabberDialog),
     Checksum(ChecksumDialog),
-    Settings(SettingsDialog),
+    Schedule(ScheduleDialog),
     Browser(BrowserDialog),
     /// Task id and whether to also delete the downloaded file.
     Remove(u64, bool),
     Queue(String, Option<String>),
-    About,
 }
 
 struct BrowserForm {
@@ -439,6 +473,9 @@ pub struct Desktop {
     /// Downloads handed over by the browser extension; `None` when the link could not start.
     bridge: Option<std::sync::mpsc::Receiver<crate::bridge::Handoff>>,
     bridge_tried: bool,
+    /// The chosen section of the Settings page, and its fields while the page is open.
+    section: Section,
+    settings: Option<SettingsForm>,
     /// The next close really quits instead of putting the window away.
     quitting: bool,
     /// yt-dlp and ffmpeg locations, looked up again every few seconds.
@@ -480,6 +517,8 @@ impl Desktop {
             updates: UpdateState::default(),
             bridge: None,
             bridge_tried: false,
+            section: Section::General,
+            settings: None,
             quitting: false,
             browser_form: None,
             tools: None,
@@ -576,7 +615,7 @@ impl Desktop {
         let settings = &self.manager.library.settings;
         // Soon after a start, then every three hours. GitHub allows 60 questions an hour.
         let wait = if first { 10 * MINUTE } else { 180 * MINUTE };
-        if settings.auto_update && self.manager.enabled() && self.updates.ready.is_none() && self.updates.installing.is_none() && crate::model::now_ms() - settings.last_update_check > wait {
+        if settings.auto_update && !cfg!(test) && self.manager.enabled() && self.updates.ready.is_none() && self.updates.installing.is_none() && crate::model::now_ms() - settings.last_update_check > wait {
             let week = 7 * 24 * 60 * MINUTE;
             self.start_update_check(crate::model::now_ms() - settings.last_tools_check > week);
         }
@@ -619,11 +658,10 @@ impl Desktop {
 
     /// Settings section: update status and buttons.
     fn updates_section(&mut self, ui: &mut egui::Ui, value: &mut Settings) {
-        ui.label(RichText::new("Updates").size(12.0).color(MUTED()));
-        ui.checkbox(&mut value.auto_update, if cfg!(target_os = "macos") { "Check for ByteBoost and yt-dlp updates" } else { "Update ByteBoost and yt-dlp automatically" });
+        switch(ui, if cfg!(target_os = "macos") { "Check for ByteBoost and yt-dlp updates" } else { "Update ByteBoost and yt-dlp automatically" }, &mut value.auto_update);
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Release repository").size(12.0).color(MUTED()));
-            ui.add(egui::TextEdit::singleline(&mut value.update_repo).hint_text(crate::update::OFFICIAL_REPOSITORY).desired_width(220.0).margin(Margin::symmetric(6, 4)));
+            ui.label(RichText::new("From GitHub").size(12.0).color(MUTED()));
+            ui.add(egui::TextEdit::singleline(&mut value.update_repo).hint_text(RichText::new(crate::update::OFFICIAL_REPOSITORY).color(DIM())).desired_width(220.0).margin(Margin::symmetric(6, 4)));
         });
         let checking = self.updates.checking.is_some();
         ui.horizontal(|ui| {
@@ -776,6 +814,7 @@ impl Desktop {
     }
 
     fn quit(&mut self, context: &egui::Context) {
+        self.save_settings_form();
         self.quitting = true;
         context.send_viewport_cmd(egui::ViewportCommand::Close);
     }
@@ -818,6 +857,7 @@ impl Desktop {
         if !context.input(|input| input.viewport().close_requested()) {
             return;
         }
+        self.save_settings_form();
         if !stay {
             // Closing for good is a fine moment for a waiting update, without starting again.
             if !self.quitting {
@@ -1047,7 +1087,11 @@ impl Desktop {
                 Page::Downloads
             }
             "queues" => Page::Queues,
-            "settings" => Page::Settings,
+            name if name.starts_with("settings") => {
+                let wanted = name.trim_start_matches("settings").trim_start_matches('-');
+                self.section = SECTIONS.iter().map(|(section, ..)| *section).find(|section| format!("{section:?}").to_lowercase() == wanted).unwrap_or(Section::General);
+                Page::Settings
+            }
             "notifications" => Page::Notifications,
             _ => Page::Downloads,
         };
@@ -1096,6 +1140,7 @@ impl Desktop {
 
         if crate::notify::hidden() {
             // Nobody sees the main window; only the browser's form may be open.
+            self.save_settings_form();
             return self.show_browser_form(context);
         }
 
@@ -1140,6 +1185,10 @@ impl Desktop {
                     });
                 }
             });
+        if self.page != Page::Settings && self.settings.is_some() {
+            self.save_settings_form();
+            self.settings = None;
+        }
         window_chrome(context);
         self.toast(context);
         self.show_dialog(context);
@@ -1184,31 +1233,15 @@ impl Desktop {
         }));
     }
 
-    fn open_settings(&mut self, schedule: Option<u64>) {
-        let value = self.manager.library.settings.clone();
-        let schedule = schedule.and_then(|id| {
-            self.manager
-                .library
-                .queues
-                .iter()
-                .find(|queue| queue.id == id)
-                .map(|queue| (queue.id, queue.schedule.clone()))
-        });
-        self.dialog = Some(Dialog::Settings(SettingsDialog {
-            folder: value.folder.display().to_string(),
-            value,
-            schedule,
-            error: None,
-            tab: 0,
-        }));
+    fn open_schedule(&mut self, id: u64) {
+        if let Some(queue) = self.manager.library.queues.iter().find(|queue| queue.id == id) {
+            self.dialog = Some(Dialog::Schedule(ScheduleDialog { queue: id, schedule: queue.schedule.clone(), error: None }));
+        }
     }
 
-    /// Opens Options on one tab: 0 General, 1 Downloads, 2 Network, 3 Appearance.
-    fn open_options(&mut self, tab: usize) {
-        self.open_settings(None);
-        if let Some(Dialog::Settings(form)) = &mut self.dialog {
-            form.tab = tab;
-        }
+    fn open_settings(&mut self, section: Section) {
+        self.page = Page::Settings;
+        self.section = section;
     }
 
     // ------------------------------------------------------------- sidebar
@@ -1372,7 +1405,7 @@ impl Desktop {
         }
         paint_text_font(ui, r.left() + 16.0, r.bottom() - 17.0, &caption, mono(11.0), MUTED(), r.right() - 12.0);
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Change the speed limit").clicked() {
-            self.open_options(1);
+            self.open_settings(Section::Downloads);
         }
 
         if self.show_activity {
@@ -1803,8 +1836,8 @@ impl Desktop {
             ui.checkbox(&mut self.show_activity, "Show activity");
             ui.checkbox(&mut self.inspector, "Show task details");
             ui.separator();
-            if ui.button("Options").clicked() {
-                self.open_options(1);
+            if ui.button("Settings").clicked() {
+                self.open_settings(Section::Downloads);
             }
             if ui.button("Open download folder").clicked() {
                 let folder = self.manager.library.settings.folder.clone();
@@ -2260,7 +2293,7 @@ impl Desktop {
         };
         let response = ui.add(egui::Label::new(RichText::new(mode).size(12.0).color(MUTED())).sense(Sense::click()));
         if response.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Change the speed limit").clicked() {
-            self.open_options(1);
+            self.open_settings(Section::Downloads);
         }
         let running = self.manager.active_queues.len();
         if running > 0 {
@@ -2338,7 +2371,7 @@ impl Desktop {
                             }
                             if ui.add(button("Schedule")).clicked() {
                                 self.queue = id;
-                                self.open_settings(Some(id));
+                                self.open_schedule(id);
                             }
                             if ui.add(button("View tasks")).clicked() {
                                 self.queue = id;
@@ -2358,44 +2391,307 @@ impl Desktop {
         page_title(ui, "Settings");
         ui.add_space(10.0);
         ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), Stroke::new(1.0_f32, LINE()));
-        ui.add_space(10.0);
-        let tiles = [
-            ("General", "Default save folder, clipboard links", "home", Color32::from_rgb(240, 120, 140)),
-            ("Appearance", "Theme and sidebar colour", "palette", Color32::from_rgb(170, 130, 255)),
-            ("Downloads", "Concurrency, bandwidth limits, retries, User-Agent", "download", CYAN()),
-            ("Network", "Proxy and timeouts", "globe", Color32::from_rgb(140, 200, 90)),
-            ("Scheduler", "Queues and start or stop times", "clock", Color32::from_rgb(96, 165, 250)),
-            ("About", "Version and storage location", "info", WARN()),
-        ];
+        ui.add_space(14.0);
+        let mut form = self.settings.take().unwrap_or_else(|| {
+            let value = self.manager.library.settings.clone();
+            SettingsForm { folder: value.folder.display().to_string(), proxy: value.proxy.clone(), value, folder_error: None, proxy_error: None, saved: None }
+        });
+
         let area = ui.available_rect_before_wrap();
-        let columns = if area.width() > 640.0 { 3 } else { 2 };
-        let rows = tiles.len().div_ceil(columns);
-        let width = area.width() / columns as f32;
-        let height = (area.height() / rows as f32).min(170.0);
-        for (index, (title, detail, glyph, tint)) in tiles.into_iter().enumerate() {
-            let tile = Rect::from_min_size(
-                Pos2::new(area.left() + (index % columns) as f32 * width, area.top() + (index / columns) as f32 * height),
-                vec2(width, height),
-            );
-            let response = ui.interact(tile, ui.id().with(title), Sense::click());
-            if response.hovered() {
-                ui.painter().rect_filled(tile.shrink(4.0), 10, overlay(7));
-            }
-            if index / columns + 1 < rows {
-                ui.painter().hline(tile.x_range(), tile.bottom(), Stroke::new(1.0_f32, LINE()));
-            }
-            icon(ui.painter(), tile.min + vec2(30.0, height * 0.33), glyph, tint, 11.0);
-            ui.painter().text(tile.min + vec2(18.0, height * 0.66), Align2::LEFT_CENTER, title, title_font(13.0), TEXT());
-            paint_text(ui, tile.left() + 18.0, tile.top() + height * 0.66 + 19.0, detail, 11.5, MUTED(), tile.right() - 12.0);
-            if response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                match title {
-                    "General" => self.open_options(0),
-                    "Downloads" => self.open_options(1),
-                    "Network" => self.open_options(2),
-                    "Appearance" => self.open_options(3),
-                    "Scheduler" => self.page = Page::Queues,
-                    _ => self.dialog = Some(Dialog::About),
+        let menu = Rect::from_min_size(area.min, vec2(if area.width() > 640.0 { 190.0 } else { 160.0 }, area.height()));
+        ui.painter().vline(menu.right() + 14.0, area.y_range(), Stroke::new(1.0_f32, LINE()));
+        ui.scope_builder(UiBuilder::new().max_rect(menu), |ui| {
+            egui::ScrollArea::vertical().id_salt("settings-menu").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                for (section, name, glyph, tint, _) in SECTIONS {
+                    if section_button(ui, name, glyph, tint, self.section == section) {
+                        self.section = section;
+                    }
                 }
+            });
+        });
+
+        let body = Rect::from_min_max(Pos2::new(menu.right() + 30.0, area.top()), area.max);
+        ui.scope_builder(UiBuilder::new().max_rect(body), |ui| {
+            let section = self.section;
+            egui::ScrollArea::vertical().id_salt(("settings-section", section as u8)).auto_shrink([false, false]).show(ui, |ui| {
+                // Long lines are hard to follow on a wide screen; the right side is the scroll bar's.
+                ui.set_max_width((ui.available_width() - 12.0).min(680.0));
+                let (_, name, _, _, detail) = SECTIONS[section as usize];
+                ui.horizontal(|ui| {
+                    ui.label(heading(name, 17.0).color(TEXT()));
+                    if form.saved.is_some_and(|at| at.elapsed() < Duration::from_secs(2)) {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new("Saved").size(12.0).color(GOOD())));
+                    }
+                });
+                note(ui, detail);
+                ui.add_space(12.0);
+                if !self.manager.enabled() {
+                    ui.label(RichText::new("The download library is unavailable, so changes can't be saved.").size(12.0).color(BAD()));
+                    ui.add_space(8.0);
+                }
+                ui.add_enabled_ui(self.manager.enabled(), |ui| self.settings_section(ui, &mut form));
+                ui.add_space(12.0);
+            });
+        });
+
+        self.settings = Some(form);
+        // Not while typing or dragging: half an address is no address.
+        if !ui.ctx().wants_keyboard_input() && !ui.input(|input| input.pointer.any_down()) {
+            self.save_settings_form();
+        }
+    }
+
+    /// Keeps what the Settings page holds, as far as it is valid.
+    fn save_settings_form(&mut self) {
+        let Some(form) = &mut self.settings else { return };
+        let folder = PathBuf::from(form.folder.trim());
+        form.folder_error = (!folder.is_absolute()).then(|| format!("Enter a full folder path. Until then, downloads go to {}.", form.value.folder.display()));
+        if form.folder_error.is_none() {
+            form.value.folder = folder;
+        }
+        let proxy = form.proxy.trim();
+        form.proxy_error = (!proxy.is_empty() && ureq::Proxy::new(proxy).is_err()).then(|| "Enter a proxy address such as http://127.0.0.1:8080.".into());
+        if form.proxy_error.is_none() {
+            form.value.proxy = proxy.to_owned();
+        }
+        if form.value.user_agent.trim().is_empty() {
+            form.value.user_agent = DEFAULT_USER_AGENT.into();
+        }
+        // These change behind the page's back.
+        let now = &self.manager.library.settings;
+        let value = &mut form.value;
+        value.tray_explained = now.tray_explained;
+        value.remote_enabled = now.remote_enabled;
+        value.paired_phones.clone_from(&now.paired_phones);
+        value.last_update_check = now.last_update_check;
+        value.last_tools_check = now.last_tools_check;
+        value.update_tried.clone_from(&now.update_tried);
+        if self.manager.enabled() && *value != *now {
+            form.saved = Some(Instant::now());
+            self.manager.apply(form.value.clone());
+        }
+    }
+
+    fn settings_section(&mut self, ui: &mut egui::Ui, form: &mut SettingsForm) {
+        let value = &mut form.value;
+        match self.section {
+            Section::General => {
+                card(ui, "Default save folder", |ui| {
+                    ui.horizontal(|ui| {
+                        let open = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            let open = ui.add(button("Open")).clicked();
+                            ui.add(egui::TextEdit::singleline(&mut form.folder).desired_width(ui.available_width()).margin(Margin::same(8)));
+                            open
+                        });
+                        if open.inner {
+                            self.open_path(&value.folder);
+                        }
+                    });
+                    error_message(ui, &form.folder_error);
+                });
+                card(ui, "Window and links", |ui| {
+                    switch(ui, "Fill New Task with a link copied to the clipboard", &mut value.clipboard);
+                    if cfg!(windows) {
+                        switch(ui, "Keep running by the clock when I close the window", &mut value.close_to_tray);
+                    }
+                });
+                card(ui, "Notifications", |ui| {
+                    switch(ui, "Show a desktop notification when a download finishes or fails", &mut value.notify);
+                    ui.add_enabled_ui(value.notify, |ui| switch(ui, "Play a sound with it", &mut value.notify_sound));
+                });
+            }
+            Section::Appearance => {
+                card(ui, "Theme", |ui| {
+                    let modes = ["light", "dark", "system"];
+                    let current = modes.iter().position(|mode| *mode == value.theme).unwrap_or(1);
+                    value.theme = modes[segmented(ui, &["Light", "Dark", "System"], current)].into();
+                });
+                card(ui, "Sidebar colour", |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    for (name, hue, saturation) in SIDEBAR_COLORS {
+                        let (rect, response) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+                        let swatch = if saturation < 0.1 { Color32::from_rgb(162, 164, 168) } else { hsl(hue, 0.76, 0.56) };
+                        ui.painter().circle_filled(rect.center(), 12.0, swatch);
+                        if value.sidebar == name {
+                            ui.painter().circle_stroke(rect.center(), 16.0, Stroke::new(2.5_f32, swatch));
+                        }
+                        let label = format!("{}{}", &name[..1].to_uppercase(), &name[1..]);
+                        if response.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                            value.sidebar = name.into();
+                        }
+                    }
+                });
+                });
+            }
+            Section::Downloads => {
+                card(ui, "At once", |ui| {
+                    setting_row(ui, "Tasks downloading at once", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.simultaneous).range(1..=12));
+                    });
+                    setting_row(ui, "Connections per task", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.connections).range(1..=32));
+                    });
+                });
+                card(ui, "Speed limit", |ui| {
+                    setting_row(ui, "Limit in KiB/s (0 = no limit)", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.limit_kib).range(0..=10_000_000));
+                    });
+                    switch(ui, "Limit the speed on a schedule", &mut value.limit_schedule.enabled);
+                    if value.limit_schedule.enabled {
+                        let schedule = &mut value.limit_schedule;
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 4.0;
+                            ui.spacing_mut().button_padding.x = 2.0;
+                            let width = ((ui.available_width() - 24.0) / 7.0).floor().min(44.0);
+                            for (index, day) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].into_iter().enumerate() {
+                                let mask = 1_u8 << index;
+                                let on = schedule.days & mask != 0;
+                                let pill = egui::Button::new(RichText::new(day).size(11.5).color(if on { Color32::WHITE } else { MUTED() }))
+                                    .fill(if on { PRIMARY() } else { FIELD() })
+                                    .stroke(Stroke::new(1.0_f32, BORDER()))
+                                    .corner_radius(6)
+                                    .min_size(vec2(width, 26.0));
+                                if ui.add_sized(vec2(width, 26.0), pill).clicked() {
+                                    schedule.days ^= mask;
+                                }
+                            }
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("From").color(MUTED()));
+                            ui.add(egui::TextEdit::singleline(&mut schedule.start).desired_width(50.0).margin(Margin::symmetric(6, 4)));
+                            ui.label(RichText::new("to").color(MUTED()));
+                            ui.add(egui::TextEdit::singleline(&mut schedule.end).desired_width(50.0).margin(Margin::symmetric(6, 4)));
+                        });
+                        setting_row(ui, "Limit during these hours", |ui| {
+                            ui.add(egui::DragValue::new(&mut schedule.limit_kib).range(1..=10_000_000).suffix(" KiB/s"));
+                        });
+                        ui.label(RichText::new("HH:MM, local time. A window like 22:00 to 06:00 runs overnight.").size(11.5).color(DIM()));
+                        if schedule.days == 0 || minute(&schedule.start).is_none() || minute(&schedule.end).is_none() {
+                            ui.label(RichText::new("This limit is off until you pick a day and two times like 22:00.").size(12.0).color(BAD()));
+                        }
+                    }
+                });
+                card(ui, "When a download fails", |ui| {
+                    setting_row(ui, "Attempts per download", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.max_tries).range(1..=20));
+                    });
+                    setting_row(ui, "Wait between attempts (seconds)", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.retry_wait_secs).range(0..=3600));
+                    });
+                });
+                card(ui, "Safety", |ui| {
+                    switch(ui, if cfg!(windows) { "Scan finished downloads with Windows Defender" } else { "Scan finished downloads with ClamAV (if installed)" }, &mut value.scan_downloads);
+                });
+                card(ui, "Name sent to websites (User-Agent)", |ui| {
+                    user_agent_picker(ui, "settings-ua", &mut value.user_agent, false);
+                    ui.add_space(4.0);
+                    ui.add(egui::TextEdit::singleline(&mut value.user_agent).desired_width(f32::INFINITY).margin(Margin::same(8)));
+                    note(ui, "Some sites refuse browser names; ByteBoost's own works on most.");
+                });
+            }
+            Section::Network => {
+                card(ui, "HTTP proxy", |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut form.proxy).desired_width(f32::INFINITY).margin(Margin::same(8)).hint_text(RichText::new("For example http://127.0.0.1:8080").color(DIM())));
+                    note(ui, "Leave empty for a direct connection.");
+                    error_message(ui, &form.proxy_error);
+                });
+                card(ui, "Give up when a server doesn't answer", |ui| {
+                    setting_row(ui, "Connection timeout (seconds)", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.connect_timeout_secs).range(2..=300));
+                    });
+                    setting_row(ui, "Read timeout (seconds)", |ui| {
+                        ui.add(egui::DragValue::new(&mut value.read_timeout_secs).range(2..=600));
+                    });
+                });
+                note(ui, "Changes apply to downloads you start from now on.");
+            }
+            Section::Browser => {
+                card(ui, "Browser extension", |ui| {
+                    let (dot, status) = match (&self.bridge, self.bridge_tried) {
+                        (Some(_), _) => (GOOD(), format!("Listening for the extension on 127.0.0.1:{}", crate::bridge::PORT)),
+                        (None, true) => (BAD(), format!("Port {} is busy, so the extension cannot reach ByteBoost. Is another copy open?", crate::bridge::PORT)),
+                        (None, false) => (DIM(), "Browser link is off in this preview.".to_owned()),
+                    };
+                    status_line(ui, dot, &status);
+                    ui.add_space(6.0);
+                    ui.horizontal(|ui| {
+                        if ui.add(button("Add to browser")).clicked() {
+                            self.dialog = Some(Dialog::Browser(BrowserDialog::new()));
+                        }
+                        if let Some(folder) = extension_folder() {
+                            if ui.add(button("Open extension folder")).clicked() {
+                                self.open_path(&folder);
+                            }
+                        }
+                    });
+                    note(ui, "For Firefox, see INSTALL.txt in the extension folder.");
+                });
+                card(ui, "Downloads from the browser", |ui| {
+                    switch(ui, "Show New Task first, instead of starting straight away", &mut value.browser_dialog);
+                });
+            }
+            Section::Video => {
+                card(ui, "Video sites and streams", |ui| {
+                    let (color, text) = video_tools_status(&self.video_tools());
+                    status_line(ui, color, &text);
+                    note(ui, "YouTube, Instagram, Pinterest, TikTok and many more.");
+                });
+                card(ui, "Torrents and magnet links", |ui| {
+                    let (color, text) = if crate::torrent::find_aria2().is_some() {
+                        (GOOD(), "Ready: ByteBoost uses aria2 and stops seeding when a torrent completes.")
+                    } else {
+                        (WARN(), if cfg!(windows) { "Needs aria2. Install it once in a terminal with: winget install aria2.aria2" } else if cfg!(target_os = "macos") { "Needs aria2. Install it with Homebrew: brew install aria2" } else { "Needs aria2. Install it with your package manager, e.g. sudo apt install aria2" })
+                    };
+                    status_line(ui, color, text);
+                });
+            }
+            Section::Scheduler => {
+                card(ui, "Queues", |ui| {
+                    let queues: Vec<_> = self.manager.library.queues.iter().map(|queue| (queue.id, queue.name.clone(), schedule_text(&queue.schedule))).collect();
+                    for (id, name, times) in queues {
+                        ui.horizontal(|ui| {
+                            ui.set_min_height(40.0);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui.add(button("Change")).clicked() {
+                                    self.open_schedule(id);
+                                }
+                                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    ui.add(egui::Label::new(RichText::new(name).size(12.5)).truncate());
+                                    ui.add(egui::Label::new(RichText::new(times).size(11.5).color(MUTED())).truncate());
+                                });
+                            });
+                        });
+                    }
+                });
+                if ui.add(button("Go to Queues")).clicked() {
+                    self.page = Page::Queues;
+                }
+            }
+            Section::Updates => card(ui, "ByteBoost and yt-dlp", |ui| self.updates_section(ui, value)),
+            Section::About => {
+                card(ui, crate::model::APP_NAME, |ui| {
+                    ui.label(RichText::new(format!("Version {}. Free and open source, under the MIT License.", crate::model::VERSION)).size(12.5));
+                    ui.horizontal_wrapped(|ui| {
+                        ui.hyperlink_to(RichText::new("Source code").color(CYAN()), "https://github.com/biztype/byteboost");
+                        ui.hyperlink_to(RichText::new("What's new").color(CYAN()), "https://github.com/biztype/byteboost/releases");
+                        ui.hyperlink_to(RichText::new("Report a problem").color(CYAN()), "https://github.com/biztype/byteboost/issues");
+                    });
+                });
+                card(ui, "Your settings and download list", |ui| {
+                    let folder = crate::model::storage_folder();
+                    ui.add(egui::Label::new(RichText::new(folder.display().to_string()).size(12.0).color(MUTED())).wrap());
+                    if ui.add(button("Open folder")).clicked() {
+                        self.open_path(&folder);
+                    }
+                });
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.label(RichText::new("Interface design inspired by").size(12.0).color(MUTED()));
+                    ui.hyperlink_to(RichText::new("Motrix").size(12.0).color(CYAN()), "https://github.com/agalwood/Motrix");
+                    ui.label(RichText::new("(MIT License).").size(12.0).color(MUTED()));
+                });
             }
         }
     }
@@ -2530,11 +2826,9 @@ impl Desktop {
         };
         let title = match &dialog {
             Dialog::Add(_) => "New Task",
-            Dialog::Settings(s) if s.schedule.is_some() => "Queue Schedule",
-            Dialog::Settings(_) => "Options",
+            Dialog::Schedule(_) => "Queue Schedule",
             Dialog::Remove(..) => "Remove Task",
             Dialog::Queue(_, _) => "New Queue",
-            Dialog::About => "About",
             Dialog::Checksum(_) => "Verify checksum",
             Dialog::Grabber(_) => "Grab files from a website",
             Dialog::Phone => "Connect your phone",
@@ -2552,30 +2846,13 @@ impl Desktop {
             .show(context, |ui| {
                 dialog_frame(ui, title, |ui| match &mut dialog {
                         Dialog::Add(form) => self.add_form(ui, form),
-                        Dialog::Settings(form) => self.settings_form(ui, form),
+                        Dialog::Schedule(form) => self.schedule_form(ui, form),
                         Dialog::Queue(name, error) => self.queue_form(ui, name, error),
                         Dialog::Remove(id, delete) => self.remove_form(ui, *id, delete),
                         Dialog::Checksum(form) => self.checksum_form(ui, form),
                         Dialog::Grabber(form) => self.grabber_form(ui, form),
                         Dialog::Phone => self.phone_form(ui),
                         Dialog::Browser(form) => self.browser_form(ui, form),
-                        Dialog::About => {
-                            ui.label(heading(crate::model::APP_NAME, 15.0).color(TEXT()));
-                            ui.label(RichText::new(format!("Version {}", crate::model::VERSION)).color(MUTED()));
-                            ui.add_space(6.0);
-                            ui.label(RichText::new(format!(
-                                "Default folder: {}",
-                                self.manager.library.settings.folder.display()
-                            )).color(MUTED()).size(12.0));
-                            ui.add_space(8.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing.x = 4.0;
-                                ui.label(RichText::new("Interface design inspired by").size(12.0).color(MUTED()));
-                                ui.hyperlink_to(RichText::new("Motrix").size(12.0), "https://github.com/agalwood/Motrix");
-                                ui.label(RichText::new("(MIT License).").size(12.0).color(MUTED()));
-                            });
-                            footer(ui, |ui| !ui.add(primary("Close", true)).clicked())
-                        }
                     })
             });
         if response.inner && !response.should_close() {
@@ -3271,194 +3548,39 @@ impl Desktop {
         keep
     }
 
-    fn settings_form(&mut self, ui: &mut egui::Ui, form: &mut SettingsDialog) -> bool {
-        if let Some((id, schedule)) = &mut form.schedule {
-            if let Some(queue) = self.manager.library.queues.iter().find(|q| q.id == *id) {
-                ui.label(RichText::new(&queue.name).size(12.0).color(MUTED()));
-            }
-            ui.checkbox(&mut schedule.enabled, "Start this queue on a schedule");
-            ui.add_enabled_ui(schedule.enabled, |ui| {
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    for (index, day) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].into_iter().enumerate() {
-                        let mask = 1_u8 << index;
-                        let on = schedule.days & mask != 0;
-                        let pill = egui::Button::new(RichText::new(day).size(12.0).color(if on { DIALOG() } else { MUTED() }))
-                            .fill(if on { TEXT() } else { FIELD() })
-                            .stroke(Stroke::new(1.0_f32, surface(48, 48, 48)))
-                            .corner_radius(6)
-                            .min_size(vec2(52.0, 26.0));
-                        if ui.add(pill).clicked() {
-                            schedule.days ^= mask;
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Start at").color(MUTED()));
-                    ui.add(egui::TextEdit::singleline(&mut schedule.start).desired_width(56.0).margin(Margin::symmetric(6, 4)));
-                    ui.add_space(12.0);
-                    ui.checkbox(&mut schedule.stop, "Stop at");
-                    ui.add_enabled(schedule.stop, egui::TextEdit::singleline(&mut schedule.end).desired_width(56.0).margin(Margin::symmetric(6, 4)));
-                });
-                ui.label(RichText::new("HH:MM, local time. Keep ByteBoost open to run the schedule.").size(11.5).color(DIM()));
-            });
-        } else {
-            form.tab = segmented(ui, &["General", "Downloads", "Network", "Appearance"], form.tab);
-            ui.add_space(10.0);
-            let value = &mut form.value;
-            // Long tabs scroll inside the dialog instead of making it taller.
-            egui::ScrollArea::vertical().id_salt(("options-tab", form.tab)).max_height(360.0).auto_shrink([false, true]).show(ui, |ui| {
-            match form.tab {
-                0 => {
-                    ui.label(RichText::new("Default save folder").size(12.0).color(MUTED()));
-                    ui.add(egui::TextEdit::singleline(&mut form.folder).desired_width(f32::INFINITY).margin(Margin::same(8)));
-                    ui.add_space(8.0);
-                    ui.checkbox(&mut value.clipboard, "Fill New Task with a link copied to the clipboard");
-                    if cfg!(windows) {
-                        ui.checkbox(&mut value.close_to_tray, "Keep running by the clock when I close the window");
-                    }
-                    ui.checkbox(&mut value.notify, "Show a desktop notification when a download finishes or fails");
-                    ui.add_enabled(value.notify, egui::Checkbox::new(&mut value.notify_sound, "Play a sound with it"));
-                    ui.add_space(14.0);
-                    ui.label(RichText::new("Browser extension").size(12.0).color(MUTED()));
-                    ui.checkbox(&mut value.browser_dialog, "Show New Task for downloads caught in the browser");
-                    let (dot, status) = match (&self.bridge, self.bridge_tried) {
-                        (Some(_), _) => (GOOD(), format!("Listening for the extension on 127.0.0.1:{}", crate::bridge::PORT)),
-                        (None, true) => (BAD(), format!("Port {} is busy, so the extension cannot reach ByteBoost. Is another copy open?", crate::bridge::PORT)),
-                        (None, false) => (DIM(), "Browser link is off in this preview.".to_owned()),
-                    };
-                    ui.horizontal(|ui| {
-                        let (spot, _) = ui.allocate_exact_size(vec2(10.0, 16.0), Sense::hover());
-                        ui.painter().circle_filled(spot.center(), 3.5, dot);
-                        ui.label(RichText::new(status).size(11.5).color(MUTED()));
-                    });
-                    ui.add_space(14.0);
-                    ui.label(RichText::new("Video sites (YouTube, Instagram, Pinterest, TikTok…) and streams").size(12.0).color(MUTED()));
-                    let (color, text) = video_tools_status(&self.video_tools());
-                    ui.label(RichText::new(text).size(11.5).color(color));
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("Torrents and magnet links").size(12.0).color(MUTED()));
-                    let (color, text) = if crate::torrent::find_aria2().is_some() {
-                        (GOOD(), "Ready: ByteBoost uses aria2 and stops seeding when a torrent completes.")
-                    } else {
-                        (WARN(), if cfg!(windows) { "Needs aria2. Install it once in a terminal with: winget install aria2.aria2" } else if cfg!(target_os = "macos") { "Needs aria2. Install it with Homebrew: brew install aria2" } else { "Needs aria2. Install it with your package manager, e.g. sudo apt install aria2" })
-                    };
-                    ui.label(RichText::new(text).size(11.5).color(color));
-                    ui.add_space(6.0);
-                    ui.add_space(10.0);
-                    self.updates_section(ui, value);
-                    ui.add_space(10.0);
-                    if let Some(folder) = extension_folder() {
-                        if ui.add(button("Open extension folder")).clicked() {
-                            let _ = open_path(&folder);
-                        }
-                        ui.label(
-                            RichText::new("To add it, use \"Add to browser\" in the sidebar. For Firefox, see INSTALL.txt in this folder.")
-                                .size(11.5)
-                                .color(DIM()),
-                        );
-                    }
-                }
-                1 => {
-                    setting_row(ui, "Tasks downloading at once", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.simultaneous).range(1..=12));
-                    });
-                    setting_row(ui, "Connections per task", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.connections).range(1..=32));
-                    });
-                    setting_row(ui, "Speed limit (KiB/s, 0 = standard)", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.limit_kib).range(0..=10_000_000));
-                    });
-                    ui.checkbox(&mut value.scan_downloads, if cfg!(windows) { "Scan finished downloads with Windows Defender" } else { "Scan finished downloads with ClamAV (if installed)" });
-                    ui.checkbox(&mut value.limit_schedule.enabled, "Limit the speed on a schedule");
-                    ui.add_enabled_ui(value.limit_schedule.enabled, |ui| {
-                        let schedule = &mut value.limit_schedule;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 4.0;
-                            for (index, day) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].into_iter().enumerate() {
-                                let mask = 1_u8 << index;
-                                let on = schedule.days & mask != 0;
-                                let pill = egui::Button::new(RichText::new(day).size(11.5).color(if on { Color32::WHITE } else { MUTED() }))
-                                    .fill(if on { PRIMARY() } else { FIELD() })
-                                    .stroke(Stroke::new(1.0_f32, BORDER()))
-                                    .corner_radius(6)
-                                    .min_size(vec2(40.0, 24.0));
-                                if ui.add(pill).clicked() {
-                                    schedule.days ^= mask;
-                                }
-                            }
-                        });
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("From").color(MUTED()));
-                            ui.add(egui::TextEdit::singleline(&mut schedule.start).desired_width(50.0).margin(Margin::symmetric(6, 4)));
-                            ui.label(RichText::new("to").color(MUTED()));
-                            ui.add(egui::TextEdit::singleline(&mut schedule.end).desired_width(50.0).margin(Margin::symmetric(6, 4)));
-                            ui.label(RichText::new("limit").color(MUTED()));
-                            ui.add(egui::DragValue::new(&mut schedule.limit_kib).range(1..=10_000_000).suffix(" KiB/s"));
-                        });
-                        ui.label(RichText::new("HH:MM, local time. A window like 22:00 to 06:00 runs overnight.").size(11.5).color(DIM()));
-                    });
-                    setting_row(ui, "Attempts per download", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.max_tries).range(1..=20));
-                    });
-                    setting_row(ui, "Wait between attempts (seconds)", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.retry_wait_secs).range(0..=3600));
-                    });
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        ui.label(RichText::new("User-Agent").size(12.5));
-                        user_agent_picker(ui, "settings-ua", &mut value.user_agent, false);
-                    });
-                    ui.add(egui::TextEdit::singleline(&mut value.user_agent).desired_width(f32::INFINITY).margin(Margin::same(6)));
-                    ui.label(RichText::new("Some mirrors block browser User-Agents; ByteBoost's own works on most servers.").size(11.5).color(DIM()));
-                }
-                2 => {
-                    ui.label(RichText::new("HTTP proxy").size(12.0).color(MUTED()));
-                    ui.add(
-                        egui::TextEdit::singleline(&mut value.proxy)
-                            .desired_width(f32::INFINITY)
-                            .margin(Margin::same(8))
-                            .hint_text("http://127.0.0.1:8080 (leave empty for a direct connection)"),
-                    );
-                    ui.add_space(8.0);
-                    setting_row(ui, "Connection timeout (seconds)", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.connect_timeout_secs).range(2..=300));
-                    });
-                    setting_row(ui, "Read timeout (seconds)", |ui| {
-                        ui.add(egui::DragValue::new(&mut value.read_timeout_secs).range(2..=600));
-                    });
-                    ui.label(RichText::new("Changes apply to downloads started after you save.").size(11.5).color(DIM()));
-                }
-                _ => {
-                    ui.label(RichText::new("Theme").size(12.0).color(MUTED()));
-                    ui.add_space(4.0);
-                    let modes = ["light", "dark", "system"];
-                    let current = modes.iter().position(|mode| *mode == value.theme).unwrap_or(1);
-                    let chosen = segmented(ui, &["Light", "Dark", "System"], current);
-                    value.theme = modes[chosen].into();
-                    ui.add_space(12.0);
-                    ui.label(RichText::new("Sidebar colour").size(12.0).color(MUTED()));
-                    ui.add_space(6.0);
-                    ui.horizontal_wrapped(|ui| {
-                        for (name, hue, saturation) in SIDEBAR_COLORS {
-                            let (rect, response) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
-                            let swatch = if saturation < 0.1 { Color32::from_rgb(162, 164, 168) } else { hsl(hue, 0.76, 0.56) };
-                            ui.painter().circle_filled(rect.center(), 12.0, swatch);
-                            if value.sidebar == name {
-                                ui.painter().circle_stroke(rect.center(), 16.0, Stroke::new(2.5_f32, swatch));
-                            }
-                            let label = format!("{}{}", &name[..1].to_uppercase(), &name[1..]);
-                            if response.on_hover_text(label).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                                value.sidebar = name.into();
-                            }
-                        }
-                    });
-                }
-            }
-            });
+    fn schedule_form(&mut self, ui: &mut egui::Ui, form: &mut ScheduleDialog) -> bool {
+        if let Some(queue) = self.manager.library.queues.iter().find(|q| q.id == form.queue) {
+            ui.label(RichText::new(&queue.name).size(12.0).color(MUTED()));
         }
+        let schedule = &mut form.schedule;
+        ui.checkbox(&mut schedule.enabled, "Start this queue on a schedule");
+        ui.add_enabled_ui(schedule.enabled, |ui| {
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                for (index, day) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].into_iter().enumerate() {
+                    let mask = 1_u8 << index;
+                    let on = schedule.days & mask != 0;
+                    let pill = egui::Button::new(RichText::new(day).size(12.0).color(if on { DIALOG() } else { MUTED() }))
+                        .fill(if on { TEXT() } else { FIELD() })
+                        .stroke(Stroke::new(1.0_f32, surface(48, 48, 48)))
+                        .corner_radius(6)
+                        .min_size(vec2(52.0, 26.0));
+                    if ui.add(pill).clicked() {
+                        schedule.days ^= mask;
+                    }
+                }
+            });
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Start at").color(MUTED()));
+                ui.add(egui::TextEdit::singleline(&mut schedule.start).desired_width(56.0).margin(Margin::symmetric(6, 4)));
+                ui.add_space(12.0);
+                ui.checkbox(&mut schedule.stop, "Stop at");
+                ui.add_enabled(schedule.stop, egui::TextEdit::singleline(&mut schedule.end).desired_width(56.0).margin(Margin::symmetric(6, 4)));
+            });
+            ui.label(RichText::new("HH:MM, local time. Keep ByteBoost open to run the schedule.").size(11.5).color(DIM()));
+        });
         error_message(ui, &form.error);
         let mut save = false;
         let keep = footer(ui, |ui| {
@@ -3466,38 +3588,15 @@ impl Desktop {
             !ui.add(button("Cancel")).clicked()
         });
         if save && self.manager.enabled() {
-            if let Some((id, schedule)) = &form.schedule {
-                let start = minute(&schedule.start);
-                let end = minute(&schedule.end);
-                if schedule.enabled
-                    && (schedule.days == 0 || start.is_none() || schedule.stop && (end.is_none() || start == end))
-                {
-                    form.error = Some("Select at least one day and enter valid, different times in HH:MM format.".into());
-                    return true;
-                }
-                if let Some(queue) = self.manager.library.queues.iter_mut().find(|q| q.id == *id) {
-                    queue.schedule = schedule.clone();
-                    self.manager.save();
-                }
-            } else {
-                let folder = PathBuf::from(form.folder.trim());
-                if !folder.is_absolute() {
-                    form.error = Some("Enter an absolute folder path.".into());
-                    form.tab = 0;
-                    return true;
-                }
-                let proxy = form.value.proxy.trim().to_owned();
-                if !proxy.is_empty() && ureq::Proxy::new(&proxy).is_err() {
-                    form.error = Some("Enter a proxy address such as http://127.0.0.1:8080.".into());
-                    form.tab = 2;
-                    return true;
-                }
-                form.value.proxy = proxy;
-                if form.value.user_agent.trim().is_empty() {
-                    form.value.user_agent = DEFAULT_USER_AGENT.into();
-                }
-                form.value.folder = folder;
-                self.manager.apply(form.value.clone());
+            let schedule = &form.schedule;
+            let (start, end) = (minute(&schedule.start), minute(&schedule.end));
+            if schedule.enabled && (schedule.days == 0 || start.is_none() || schedule.stop && (end.is_none() || start == end)) {
+                form.error = Some("Select at least one day and enter valid, different times in HH:MM format.".into());
+                return true;
+            }
+            if let Some(queue) = self.manager.library.queues.iter_mut().find(|q| q.id == form.queue) {
+                queue.schedule = schedule.clone();
+                self.manager.save();
             }
             return false;
         }
@@ -3950,6 +4049,75 @@ fn error_message(ui: &mut egui::Ui, error: &Option<String>) {
         ui.add_space(4.0);
         ui.label(RichText::new(error).color(BAD()).size(12.0));
     }
+}
+
+fn note(ui: &mut egui::Ui, text: &str) {
+    ui.label(RichText::new(text).size(11.5).color(MUTED()));
+}
+
+/// A setting that is on or off; a click anywhere on its row changes it.
+fn switch(ui: &mut egui::Ui, label: &str, on: &mut bool) {
+    let text = egui::WidgetText::from(RichText::new(label).size(12.5)).into_galley(ui, Some(egui::TextWrapMode::Wrap), ui.available_width() - 52.0, egui::TextStyle::Body);
+    let (rect, mut response) = ui.allocate_exact_size(vec2(ui.available_width(), text.size().y.max(18.0) + 10.0), Sense::click());
+    if response.clicked() {
+        *on = !*on;
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Checkbox, ui.is_enabled(), *on, label));
+    let painter = ui.painter();
+    painter.galley(Pos2::new(rect.left(), rect.center().y - text.size().y / 2.0), text, TEXT());
+    let track = Rect::from_center_size(Pos2::new(rect.right() - 18.0, rect.center().y), vec2(36.0, 20.0));
+    let slide = ui.ctx().animate_bool(response.id, *on);
+    painter.rect_filled(track, 10, if *on { PRIMARY() } else { HIGHEST() });
+    if response.hovered() || response.has_focus() {
+        painter.rect_stroke(track, 10, Stroke::new(1.0_f32, CYAN()), StrokeKind::Outside);
+    }
+    painter.circle_filled(Pos2::new(track.left() + 10.0 + 16.0 * slide, track.center().y), 7.0, if *on { ON_ACCENT() } else { MUTED() });
+    response.on_hover_cursor(egui::CursorIcon::PointingHand);
+}
+
+/// A coloured dot and what it stands for.
+fn status_line(ui: &mut egui::Ui, dot: Color32, text: &str) {
+    ui.horizontal_top(|ui| {
+        let (spot, _) = ui.allocate_exact_size(vec2(10.0, 16.0), Sense::hover());
+        ui.painter().circle_filled(spot.center(), 3.5, dot);
+        ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap());
+    });
+}
+
+/// A titled group of settings.
+fn card(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.label(heading(title, 12.5).color(TEXT()));
+    ui.add_space(2.0);
+    Frame::new().fill(CARD()).stroke(Stroke::new(1.0_f32, LINE())).corner_radius(10).inner_margin(Margin::symmetric(14, 12)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
+    ui.add_space(12.0);
+}
+
+/// An entry of the menu in Settings.
+fn section_button(ui: &mut egui::Ui, name: &str, glyph: &str, tint: Color32, selected: bool) -> bool {
+    let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, selected, name));
+    if selected || response.hovered() || response.has_focus() {
+        ui.painter().rect_filled(rect, 8, if selected { HIGH() } else { CHIP() });
+    }
+    icon(ui.painter(), Pos2::new(rect.left() + 20.0, rect.center().y), glyph, tint, 7.0);
+    let ink = if selected || response.hovered() { TEXT() } else { MUTED() };
+    ui.painter().text(Pos2::new(rect.left() + 38.0, rect.center().y), Align2::LEFT_CENTER, name, title_font(13.0), ink);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
+/// A queue's schedule in words, such as "Mon, Tue at 22:00, until 06:00".
+fn schedule_text(schedule: &Schedule) -> String {
+    if !schedule.enabled {
+        return "No schedule".into();
+    }
+    let days: Vec<&str> = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].into_iter().enumerate().filter(|(index, _)| schedule.days & (1 << index) != 0).map(|(_, day)| day).collect();
+    let days = if days.len() == 7 { "Every day".to_owned() } else { days.join(", ") };
+    let stop = if schedule.stop { format!(", until {}", schedule.end) } else { String::new() };
+    format!("{days} at {}{stop}", schedule.start)
 }
 
 fn setting_row(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui)) {
@@ -4598,7 +4766,6 @@ mod tests {
         for (name, dialog) in [
             ("remove", Dialog::Remove(9000, false)),
             ("queue", Dialog::Queue(String::new(), None)),
-            ("about", Dialog::About),
         ] {
             let heights = dialog_heights(dialog, 12);
             println!("{name}: {heights:?}");
@@ -4688,21 +4855,108 @@ mod tests {
         let add = dialog_heights(Dialog::Add(add_dialog()), 12);
         assert_eq!(add[10], add[11], "New Task dialog keeps growing");
         assert!(add[11] < 640.0, "New Task dialog is {}px tall", add[11]);
-        for tab in 0..4 {
-            let settings = Settings::default();
-            let heights = dialog_heights(
-                Dialog::Settings(SettingsDialog {
-                    folder: settings.folder.display().to_string(),
-                    value: settings,
-                    schedule: None,
-                    error: None,
-                    tab,
-                }),
-                12,
-            );
-            assert_eq!(heights[10], heights[11], "Options tab {tab} keeps growing");
-            assert!(heights[11] > 40.0 && heights[11] < 560.0, "Options tab {tab} is {}px", heights[11]);
+        let schedule = dialog_heights(Dialog::Schedule(ScheduleDialog { queue: 0, schedule: Schedule::default(), error: None }), 12);
+        assert_eq!(schedule[10], schedule[11], "Queue Schedule dialog keeps growing");
+        assert!(schedule[11] > 40.0 && schedule[11] < 560.0, "Queue Schedule is {}px", schedule[11]);
+    }
+
+    #[test]
+    fn every_settings_section_fits_the_smallest_window() {
+        let _turn = ui_lock();
+        let context = egui::Context::default();
+        let storage = tempfile::tempdir().unwrap();
+        let mut desktop = Desktop::new(&context, Some(storage.path().to_path_buf()));
+        desktop.manager.library.settings.limit_schedule.enabled = true;
+        for (index, (section, ..)) in SECTIONS.into_iter().enumerate() {
+            assert_eq!(section as usize, index, "SECTIONS is in the order of Section");
+            desktop.open_settings(section);
+            // The second frame shows what the first one made wider.
+            for width in [775.0, 775.0, 1700.0] {
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(width, 545.0))), ..Default::default() };
+                let output = context.run(input, |context| desktop.draw(context));
+                for shape in output.shapes {
+                    if let egui::Shape::Rect(card) = &shape.shape {
+                        let right = card.rect.right();
+                        assert!(card.rect.left() < 425.0 || card.rect.top() < 70.0 || right <= width - 20.0, "{section:?}: a box ends at {right} of {width}");
+                    }
+                    if let egui::Shape::Text(text) = shape.shape {
+                        let right = text.visual_bounding_rect().right();
+                        assert!(text.galley.text().is_empty() || right <= width, "{section:?}: \"{}\" ends at {right} of {width}", text.galley.text());
+                    }
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_click_switches_a_setting_and_a_menu_entry_opens() {
+        let _turn = ui_lock();
+        let context = egui::Context::default();
+        let storage = tempfile::tempdir().unwrap();
+        let mut desktop = Desktop::new(&context, Some(storage.path().to_path_buf()));
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(1030.0, 690.0));
+        let frame = |desktop: &mut Desktop, events: Vec<egui::Event>| context.run(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |context| desktop.draw(context));
+        let click = |desktop: &mut Desktop, label: &str| {
+            frame(desktop, vec![]);
+            let output = frame(desktop, vec![]);
+            let at = output.shapes.iter().rev().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.visual_bounding_rect().center()),
+                _ => None,
+            });
+            let pos = at.unwrap_or_else(|| panic!("no \"{label}\" on the page"));
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(desktop, vec![egui::Event::PointerMoved(pos), button(true)]);
+            frame(desktop, vec![button(false)]);
+            frame(desktop, vec![]);
+        };
+        desktop.open_settings(Section::General);
+        for wanted in [false, true] {
+            click(&mut desktop, "Fill New Task with a link copied to the clipboard");
+            assert_eq!(desktop.manager.library.settings.clipboard, wanted);
+        }
+        click(&mut desktop, "Scheduler");
+        assert_eq!(desktop.section, Section::Scheduler);
+        click(&mut desktop, "Change");
+        assert!(matches!(desktop.dialog, Some(Dialog::Schedule(_))));
+        desktop.dialog = None;
+        click(&mut desktop, "Appearance");
+        click(&mut desktop, "Light");
+        assert_eq!(desktop.manager.library.settings.theme, "light");
+        click(&mut desktop, "Queues");
+        assert!(desktop.page == Page::Queues && desktop.settings.is_none());
+    }
+
+    #[test]
+    fn settings_save_themselves_but_keep_the_old_value_of_a_bad_address() {
+        let _turn = ui_lock();
+        let context = egui::Context::default();
+        let storage = tempfile::tempdir().unwrap();
+        let mut desktop = Desktop::new(&context, Some(storage.path().to_path_buf()));
+        let folder = desktop.manager.library.settings.folder.clone();
+        let draw = |desktop: &mut Desktop| {
+            let _ = context.run(egui::RawInput::default(), |context| desktop.draw(context));
+        };
+        desktop.open_settings(Section::General);
+        draw(&mut desktop);
+        let form = desktop.settings.as_mut().unwrap();
+        assert!(form.saved.is_none(), "opening the page changes nothing");
+        form.value.notify = false;
+        form.folder = "not a full path".into();
+        form.proxy = "ftp://nothing".into();
+        // An update check finishing meanwhile must not be undone.
+        desktop.manager.library.settings.last_update_check = 77;
+        draw(&mut desktop);
+        let settings = &desktop.manager.library.settings;
+        assert!(!settings.notify);
+        assert_eq!((settings.folder.clone(), settings.proxy.as_str(), settings.last_update_check), (folder, "", 77));
+        let form = desktop.settings.as_mut().unwrap();
+        assert!(form.folder_error.is_some() && form.proxy_error.is_some());
+        let place = storage.path().join("Videos");
+        form.folder = format!("  {} ", place.display());
+        desktop.page = Page::Downloads;
+        draw(&mut desktop);
+        assert!(desktop.settings.is_none(), "leaving the page saves and closes it");
+        assert_eq!(desktop.manager.library.settings.folder, place);
     }
 
     #[test]
@@ -4777,22 +5031,40 @@ mod tests {
             ("light", "activity", vec2(1030.0, 690.0)),
             ("dark", "queues", vec2(1030.0, 690.0)),
             ("dark", "notifications", vec2(1030.0, 690.0)),
-            ("dark", "settings", vec2(1030.0, 690.0)),
+            ("dark", "settings", vec2(1700.0, 1000.0)),
+            ("dark", "settings-general", vec2(1030.0, 690.0)),
+            ("light", "settings-general", vec2(1030.0, 690.0)),
+            ("dark", "settings-appearance", vec2(1030.0, 690.0)),
+            ("dark", "settings-downloads", vec2(775.0, 1000.0)),
+            ("light", "settings-downloads", vec2(1030.0, 690.0)),
+            ("dark", "settings-network", vec2(1030.0, 690.0)),
+            ("dark", "settings-browser", vec2(1030.0, 690.0)),
+            ("dark", "settings-video", vec2(1030.0, 690.0)),
+            ("dark", "settings-scheduler", vec2(1030.0, 690.0)),
+            ("dark", "settings-updates", vec2(1030.0, 690.0)),
+            ("dark", "settings-about", vec2(1030.0, 690.0)),
             ("dark", "dialog-grabber", vec2(1030.0, 760.0)),
             ("dark", "dialog-checksum", vec2(1030.0, 690.0)),
             ("dark", "dialog-phone", vec2(1030.0, 690.0)),
-            ("dark", "dialog-options", vec2(1030.0, 760.0)),
+            ("dark", "dialog-schedule", vec2(1030.0, 760.0)),
             ("dark", "dialog-browser", vec2(1030.0, 690.0)),
             ("light", "dialog-browser", vec2(1030.0, 690.0)),
             ("dark", "dialog-duplicate", vec2(1030.0, 760.0)),
             ("dark", "dialog-advanced", vec2(1030.0, 760.0)),
         ] {
+            // PARCEL_ONLY=settings draws only the pages whose name has "settings" in it.
+            if std::env::var("PARCEL_ONLY").is_ok_and(|only| !page.contains(&only)) {
+                continue;
+            }
             set_light(false);
             let context = egui::Context::default();
             let storage = tempfile::tempdir().unwrap();
             let mut desktop = Desktop::new(&context, Some(storage.path().to_path_buf()));
             desktop.seed_demo();
             desktop.manager.library.settings.theme = theme.into();
+            desktop.manager.library.settings.limit_schedule.enabled = page == "settings-downloads";
+            desktop.updates.app = Some(Ok(None));
+            desktop.updates.tools = Some(Ok("yt-dlp is up to date".into()));
             desktop.inspector = true;
             desktop.set_page(page.trim_end_matches("-small"));
             let complete = desktop.manager.library.downloads.iter().find(|j| j.state == State::Complete).map(|j| j.id).unwrap_or(0);
@@ -4840,8 +5112,8 @@ mod tests {
                     }
                     Some(Dialog::Browser(form))
                 }
-                "dialog-options" => {
-                    desktop.open_options(0);
+                "dialog-schedule" => {
+                    desktop.open_schedule(0);
                     desktop.dialog.take()
                 }
                 "dialog-advanced" => {

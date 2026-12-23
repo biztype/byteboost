@@ -142,7 +142,7 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 4. README links use `releases/latest/download/<name without version>`; the workflow publishes
    those copies and then checks that every link opens. Never link to a fixed version.
 5. The app's auto-update reads `releases/latest` of `biztype/byteboost`, or of the repo set
-   in Options → Updates, and checks the file against the SHA-256 GitHub lists for it.
+   in Settings → Updates, and checks the file against the SHA-256 GitHub lists for it.
    Windows picks the `.exe` asset, Linux `ByteBoost-linux-x86_64`, macOS opens the release page.
 
 ---

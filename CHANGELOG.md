@@ -13,6 +13,11 @@ Notable changes in each ByteBoost version. Downloads are on the
 - The browser extension updates itself along with ByteBoost (Windows and Linux). This works from this
   version on: reload the extension by hand once to get it.
 
+### Changed
+
+- Settings has a side menu, and every setting opens on the page itself instead of in a small window.
+  Changes save themselves.
+
 ### Fixed
 
 - "Install and restart" waits for ByteBoost to close, and starts it again even when the update fails.
