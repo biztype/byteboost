@@ -3,6 +3,8 @@
 (() => {
   if (window.__byteboostInstagram) return;
   window.__byteboostInstagram = true;
+  // After an update the new version takes over from the one that was already in this page.
+  document.dispatchEvent(new Event('byteboost-instagram-replaced'));
 
   const TAG = 'byteboost-post-button';
   // The number Instagram's own website sends with its requests.
@@ -142,13 +144,13 @@
       go.dataset.state = 'busy';
       try {
         chrome.runtime.sendMessage(message, (reply) => {
-          if (chrome.runtime.lastError || !reply) say('error', 'ByteBoost extension restarted. Reload this page.');
+          if (chrome.runtime.lastError || !reply) say('error', 'ByteBoost was updated. Reload this page.');
           else if (reply.ok) say('sent', done);
           else say('error', reply.error || 'Could not reach ByteBoost');
         });
       } catch {
         // The extension was updated while this page was open.
-        say('error', 'ByteBoost extension restarted. Reload this page.');
+        say('error', 'ByteBoost was updated. Reload this page.');
       }
     }
 
@@ -275,6 +277,7 @@
   }, true);
   new MutationObserver(later).observe(document.documentElement, { childList: true, subtree: true });
   addEventListener('resize', later);
+  document.addEventListener('byteboost-instagram-replaced', () => turn(false), { once: true });
   // The popup's switch for the video button also covers this one.
   chrome.storage.local.get({ videoButton: true }, (settings) => turn(settings.videoButton));
   chrome.storage.onChanged.addListener((changes) => { if (changes.videoButton) turn(changes.videoButton.newValue); });

@@ -5,8 +5,17 @@ Notable changes in each ByteBoost version. Downloads are on the
 
 ## 1.0.5
 
+### Added
+
+- ByteBoost updates itself from its GitHub releases (Windows and Linux). It looks after a start and every
+  three hours, and installs while it waits by the clock with nothing to do, or when it is closed. It
+  never interrupts a download. Settings can turn this off.
+- The browser extension updates itself along with ByteBoost (Windows and Linux). This works from this
+  version on: reload the extension by hand once to get it.
+
 ### Fixed
 
+- "Install and restart" waits for ByteBoost to close, and starts it again even when the update fails.
 - The New Task form no longer grows past the screen with long links, such as Instagram photos, which
   hid its Download button. Each link now takes one row, in a box that scrolls.
 - Instagram's Save stays inside the post even when another extension adds a button to the same row.

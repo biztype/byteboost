@@ -274,6 +274,9 @@ pub struct Settings {
     /// Check for ByteBoost and yt-dlp updates once a week.
     pub auto_update: bool,
     pub last_update_check: i64,
+    pub last_tools_check: i64,
+    /// The version last installed automatically: announced once it runs, not tried twice.
+    pub update_tried: String,
     /// Scan each finished download with Windows Defender.
     pub scan_downloads: bool,
 }
@@ -422,6 +425,8 @@ impl Default for Settings {
             update_repo: String::new(),
             auto_update: true,
             last_update_check: 0,
+            last_tools_check: 0,
+            update_tried: String::new(),
             scan_downloads: true,
         }
     }

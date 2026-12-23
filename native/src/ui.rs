@@ -359,12 +359,18 @@ struct GrabberDialog {
 
 #[derive(Default)]
 struct UpdateState {
-    checking: Option<std::sync::mpsc::Receiver<(Result<String, String>, Result<Option<crate::update::Release>, String>)>>,
+    checking: Option<std::sync::mpsc::Receiver<(Option<Result<String, String>>, Result<Option<crate::update::Release>, String>)>>,
     tools: Option<Result<String, String>>,
     app: Option<Result<Option<crate::update::Release>, String>>,
     installing: Option<std::sync::mpsc::Receiver<Result<PathBuf, String>>>,
     install_error: Option<String>,
     started: bool,
+    /// Whether the user asked for the install under way.
+    by_hand: bool,
+    /// A downloaded update (version, helper) waiting for a quiet moment.
+    ready: Option<(String, PathBuf)>,
+    /// Since when ByteBoost has had nothing to do, out of sight.
+    quiet: Option<Instant>,
 }
 
 enum Dialog {
@@ -488,8 +494,8 @@ impl Desktop {
         self.tools.as_ref().unwrap().1.clone()
     }
 
-    /// Checks for ByteBoost and yt-dlp updates: by hand, or once a week when automatic.
-    fn start_update_check(&mut self) {
+    /// Checks for a ByteBoost update, and lets yt-dlp update itself when `with_tools`.
+    fn start_update_check(&mut self, with_tools: bool) {
         if self.updates.checking.is_some() {
             return;
         }
@@ -497,32 +503,96 @@ impl Desktop {
         let ytdlp = self.video_tools().ytdlp;
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let tools = match ytdlp {
+            let tools = with_tools.then(|| match ytdlp {
                 Some(path) => crate::update::update_ytdlp(&path),
                 None => Err("yt-dlp isn't installed.".into()),
-            };
-            let app = crate::update::check("https://api.github.com", crate::update::repository(&repo), crate::model::VERSION);
+            });
+            let app = crate::update::check(&crate::update::api(), crate::update::repository(&repo), crate::model::VERSION);
             let _ = sender.send((tools, app));
         });
         self.updates.checking = Some(receiver);
         self.manager.library.settings.last_update_check = crate::model::now_ms();
+        if with_tools {
+            self.manager.library.settings.last_tools_check = crate::model::now_ms();
+        }
         self.manager.save();
     }
 
-    fn poll_updates(&mut self, context: &egui::Context) {
-        if !self.updates.started {
-            self.updates.started = true;
-            let week = 7 * 24 * 3600 * 1000;
-            let settings = &self.manager.library.settings;
-            if settings.auto_update && self.manager.enabled() && crate::model::now_ms() - settings.last_update_check > week {
-                self.start_update_check();
+    /// Downloads an update; `poll_updates` installs it.
+    fn download_update(&mut self, release: crate::update::Release, by_hand: bool) {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let storage = crate::model::storage_folder();
+        std::thread::spawn(move || {
+            let exe = std::env::current_exe().map_err(|e| e.to_string());
+            let _ = sender.send(exe.and_then(|exe| crate::update::prepare(&release, &storage, &exe)));
+        });
+        self.updates.installing = Some(receiver);
+        self.updates.by_hand = by_hand;
+    }
+
+    /// Installs the waiting update; ByteBoost must close right after.
+    fn install_update(&mut self, restart: crate::update::Restart) -> bool {
+        let Some((version, helper)) = self.updates.ready.take() else { return false };
+        self.manager.library.settings.update_tried = version;
+        self.manager.save();
+        match crate::update::launch(&helper, restart) {
+            Ok(()) => true,
+            Err(error) => {
+                self.updates.install_error = Some(format!("Couldn't start the update: {error}"));
+                false
             }
         }
+    }
+
+    /// Nothing is downloading or being asked, so a restart loses nothing.
+    fn nothing_to_do(&self) -> bool {
+        self.browser_form.is_none() && !matches!(self.dialog, Some(Dialog::Add(_))) && !self.manager.library.downloads.iter().any(|job| job.state.active() || self.manager.is_running(job.id))
+    }
+
+    /// Installs a waiting update once ByteBoost has been idle by the clock for a moment.
+    fn update_when_quiet(&mut self, context: &egui::Context) {
+        if self.updates.ready.is_none() || self.quitting || !crate::notify::hidden() || !self.nothing_to_do() {
+            self.updates.quiet = None;
+        } else if self.updates.quiet.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(20) && self.install_update(crate::update::Restart::Hidden) {
+            self.quit(context);
+        }
+    }
+
+    fn poll_updates(&mut self, context: &egui::Context) {
+        const MINUTE: i64 = 60 * 1000;
+        let first = !std::mem::replace(&mut self.updates.started, true);
+        if first && self.manager.library.settings.update_tried == crate::model::VERSION {
+            self.manager.library.settings.update_tried.clear();
+            self.manager.save();
+            if let Some(notifier) = &self.notifier {
+                notifier.show(crate::notify::Notice {
+                    title: format!("{} was updated", crate::model::APP_NAME),
+                    body: format!("You now have version {}.", crate::model::VERSION),
+                    error: false,
+                    sound: false,
+                });
+            }
+        }
+        let settings = &self.manager.library.settings;
+        // Soon after a start, then every three hours. GitHub allows 60 questions an hour.
+        let wait = if first { 10 * MINUTE } else { 180 * MINUTE };
+        if settings.auto_update && self.manager.enabled() && self.updates.ready.is_none() && self.updates.installing.is_none() && crate::model::now_ms() - settings.last_update_check > wait {
+            let week = 7 * 24 * 60 * MINUTE;
+            self.start_update_check(crate::model::now_ms() - settings.last_tools_check > week);
+        }
+        self.update_when_quiet(context);
         if let Some(receiver) = &self.updates.checking {
             if let Ok((tools, app)) = receiver.try_recv() {
-                self.updates.tools = Some(tools);
-                self.updates.app = Some(app);
+                self.updates.tools = tools.or(self.updates.tools.take());
                 self.updates.checking = None;
+                if let Ok(Some(release)) = &app {
+                    let settings = &self.manager.library.settings;
+                    // Without a checksum to compare, installing stays the user's choice.
+                    if settings.auto_update && !cfg!(target_os = "macos") && release.sha256.is_some() && settings.update_tried != release.version {
+                        self.download_update(release.clone(), false);
+                    }
+                }
+                self.updates.app = Some(app);
             } else {
                 context.request_repaint_after(Duration::from_millis(500));
             }
@@ -530,12 +600,13 @@ impl Desktop {
         if let Some(receiver) = &self.updates.installing {
             match receiver.try_recv() {
                 Ok(Ok(helper)) => {
-                    // Swap in the new version once ByteBoost has closed.
-                    match crate::update::launch(&helper) {
-                        Ok(()) => self.quit(context),
-                        Err(error) => self.updates.install_error = Some(format!("Couldn't start the update: {error}")),
-                    }
                     self.updates.installing = None;
+                    if let Some(Ok(Some(release))) = &self.updates.app {
+                        self.updates.ready = Some((release.version.clone(), helper));
+                    }
+                    if self.updates.by_hand && self.install_update(crate::update::Restart::Window) {
+                        self.quit(context);
+                    }
                 }
                 Ok(Err(error)) => {
                     self.updates.install_error = Some(error);
@@ -549,7 +620,7 @@ impl Desktop {
     /// Settings section: update status and buttons.
     fn updates_section(&mut self, ui: &mut egui::Ui, value: &mut Settings) {
         ui.label(RichText::new("Updates").size(12.0).color(MUTED()));
-        ui.checkbox(&mut value.auto_update, "Check for ByteBoost and yt-dlp updates every week");
+        ui.checkbox(&mut value.auto_update, if cfg!(target_os = "macos") { "Check for ByteBoost and yt-dlp updates" } else { "Update ByteBoost and yt-dlp automatically" });
         ui.horizontal(|ui| {
             ui.label(RichText::new("Release repository").size(12.0).color(MUTED()));
             ui.add(egui::TextEdit::singleline(&mut value.update_repo).hint_text(crate::update::OFFICIAL_REPOSITORY).desired_width(220.0).margin(Margin::symmetric(6, 4)));
@@ -558,7 +629,7 @@ impl Desktop {
         ui.horizontal(|ui| {
             if ui.add_enabled(!checking, button(if checking { "Checking…" } else { "Check now" })).clicked() {
                 self.manager.library.settings.update_repo = value.update_repo.clone();
-                self.start_update_check();
+                self.start_update_check(true);
             }
             if checking {
                 ui.add(egui::Spinner::new().color(CYAN()));
@@ -573,7 +644,13 @@ impl Desktop {
         }
         match self.updates.app.clone() {
             Some(Ok(Some(release))) => {
-                ui.label(RichText::new(format!("ByteBoost {} is available (you have {}).", release.version, crate::model::VERSION)).size(12.0).color(CYAN()));
+                let ready = self.updates.ready.is_some();
+                let text = if ready {
+                    format!("ByteBoost {} is ready. It installs after you close this window, or now:", release.version)
+                } else {
+                    format!("ByteBoost {} is available (you have {}).", release.version, crate::model::VERSION)
+                };
+                ui.label(RichText::new(text).size(12.0).color(CYAN()));
                 let installing = self.updates.installing.is_some();
                 if cfg!(target_os = "macos") {
                     // A Mac app is replaced from its .dmg; open the release page to get it.
@@ -581,13 +658,11 @@ impl Desktop {
                         let _ = std::process::Command::new("open").arg(&release.page).spawn();
                     }
                 } else if ui.add_enabled(!installing, primary(if installing { "Downloading…" } else { "Install and restart" }, !installing)).clicked() {
-                    let (sender, receiver) = std::sync::mpsc::channel();
-                    let storage = crate::model::storage_folder();
-                    std::thread::spawn(move || {
-                        let exe = std::env::current_exe().map_err(|e| e.to_string());
-                        let _ = sender.send(exe.and_then(|exe| crate::update::prepare(&release, &storage, &exe)));
-                    });
-                    self.updates.installing = Some(receiver);
+                    if !ready {
+                        self.download_update(release, true);
+                    } else if self.install_update(crate::update::Restart::Window) {
+                        self.quit(ui.ctx());
+                    }
                 }
             }
             Some(Ok(None)) => {
@@ -681,10 +756,16 @@ impl Desktop {
         }
     }
 
-    /// Lets the browser extension start this ByteBoost when it is closed.
+    /// Lets the browser extension start this ByteBoost when it is closed, and keeps it up to date.
     pub fn register_with_browsers(&self) {
         if let Some(folder) = extension_folder() {
             crate::wake::register(&folder);
+            // Files inside a Mac app are part of its signature and must stay as they are.
+            if !cfg!(target_os = "macos") {
+                if let Err(error) = crate::extension::refresh(&folder) {
+                    eprintln!("Could not update the browser extension: {error}");
+                }
+            }
         }
     }
 
@@ -734,7 +815,14 @@ impl Desktop {
             None => {}
         }
         let stay = self.manager.library.settings.close_to_tray && crate::notify::in_tray() && !self.quitting;
-        if !stay || !context.input(|input| input.viewport().close_requested()) {
+        if !context.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        if !stay {
+            // Closing for good is a fine moment for a waiting update, without starting again.
+            if !self.quitting {
+                self.install_update(crate::update::Restart::No);
+            }
             return;
         }
         context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -4567,6 +4655,23 @@ mod tests {
         let plain = dialog_heights(Dialog::Add(add_dialog()), 8);
         assert!(heights.windows(2).skip(2).all(|w| (w[0] - w[1]).abs() < 0.5), "{heights:?}");
         assert!(heights.last().unwrap() > plain.last().unwrap(), "the quality row is shown for YouTube links");
+    }
+
+    #[test]
+    fn an_update_waits_for_downloads_and_an_open_form() {
+        let _turn = ui_lock();
+        let storage = tempfile::tempdir().unwrap();
+        let mut desktop = Desktop::new(&egui::Context::default(), Some(storage.path().to_path_buf()));
+        desktop.seed_demo();
+        for job in &mut desktop.manager.library.downloads {
+            job.state = State::Complete;
+        }
+        assert!(desktop.nothing_to_do());
+        desktop.dialog = Some(Dialog::Add(add_dialog()));
+        assert!(!desktop.nothing_to_do());
+        desktop.dialog = None;
+        desktop.manager.library.downloads[0].state = State::Downloading;
+        assert!(!desktop.nothing_to_do());
     }
 
     #[test]

@@ -67,7 +67,19 @@ async function cookiesFor(url) {
 }
 
 /** Hands links to Parcel with the cookies and referrer the browser would have used. */
-export async function sendToParcel(urls, { filename = '', names = {}, referrer = '', quality = '' } = {}) {
+/** Downloads on their way to the app; the extension must not reload meanwhile. */
+export const work = { sending: 0 };
+
+export async function sendToParcel(urls, details) {
+  work.sending += 1;
+  try {
+    return await send(urls, details);
+  } finally {
+    work.sending -= 1;
+  }
+}
+
+async function send(urls, { filename = '', names = {}, referrer = '', quality = '' } = {}) {
   const links = [...new Set(urls.filter((url) => /^(https?:\/\/|magnet:\?)/i.test(url)))];
   if (links.length === 0) throw new Error('There are no web links to download.');
   const body = {
