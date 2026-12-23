@@ -266,6 +266,20 @@ impl Filter {
         }
     }
 
+    /// The picture on this filter's empty page.
+    fn glyph(self) -> &'static str {
+        match self {
+            Self::All | Self::Active => "download",
+            Self::Waiting => "clock",
+            Self::Completed => "tick",
+            Self::Error => "info",
+            Self::Category(Category::Media) => "play",
+            Self::Category(Category::Archives) => "folder",
+            Self::Category(Category::Programs) => "open",
+            Self::Category(_) => "file",
+        }
+    }
+
     fn title(self) -> String {
         match self {
             Self::All => "All downloads".into(),
@@ -1398,7 +1412,7 @@ impl Desktop {
         stat_card(&painter, r, if wide { "Download speed" } else { "Speed" }, "download", CYAN());
         if speed > 0.0 {
             live_badge(&painter, Pos2::new(r.right() - 14.0, head_y(r)), wide);
-        } else {
+        } else if !compact {
             painter.text(Pos2::new(r.right() - 14.0, head_y(r)), Align2::RIGHT_CENTER, "Idle", mono(11.0), MUTED());
         }
         big_number(&painter, Pos2::new(r.left() + 16.0, value_y(r)), &format!("{}/s", bytes(speed as u64)), TEXT());
@@ -2079,22 +2093,62 @@ impl Desktop {
         list
     }
 
+    /// Shown instead of the table when it has no rows: what goes here and how to begin.
     fn empty_state(&mut self, ui: &mut egui::Ui, area: Rect) {
-        pixel_glow(ui.painter(), area);
-        let searching = !self.search.trim().is_empty();
-        let (title, hint) = if searching {
-            ("No matching tasks", "Try a different name or link")
-        } else if self.filter == Filter::All {
-            ("No downloads yet", "Press + to add one")
-        } else {
-            ("Nothing here", "Tasks matching this filter will show up here")
-        };
-        let center = Pos2::new(area.center().x, area.top() + area.height() * 0.36);
-        ui.painter().text(center, Align2::CENTER_CENTER, title, title_font(14.0), TEXT());
-        ui.painter().text(center + vec2(0.0, 25.0), Align2::CENTER_CENTER, hint, FontId::proportional(12.0), MUTED());
+        ui.painter().rect_filled(area, 10, CARD());
+        ui.painter().rect_stroke(area, 10, Stroke::new(1.0_f32, LINE()), StrokeKind::Inside);
         let click = ui.interact(area, ui.id().with("empty"), Sense::click());
         if click.double_clicked() && self.manager.enabled() {
             self.new_download();
+        }
+        let searching = !self.search.trim().is_empty();
+        // Someone whose browser already sends downloads here needs no second button.
+        let connected = !self.manager.library.extension_in.is_empty();
+        let (glyph, title, hint, action) = if searching {
+            ("search", "No matching downloads", "Try a different name or link.", "Clear search")
+        } else if self.filter != Filter::All {
+            (self.filter.glyph(), "Nothing here", "Downloads that match this filter show up here.", "Show all downloads")
+        } else if connected {
+            ("download", "No downloads yet", "Paste a link, or click ByteBoost's button on a video in your browser.", "New download")
+        } else {
+            ("download", "No downloads yet", "Paste a link here, or add ByteBoost to your browser to download from any page.", "New download")
+        };
+        let browser = self.filter == Filter::All && !searching && !connected;
+
+        // Short windows leave the picture out.
+        let picture = area.height() >= 230.0;
+        let height = if picture { 190.0 } else { 104.0 };
+        let mut y = area.center().y - height / 2.0;
+        let x = area.center().x;
+        let painter = ui.painter().clone();
+        if picture {
+            let tile = Rect::from_center_size(Pos2::new(x, y + 32.0), vec2(64.0, 64.0));
+            painter.rect_filled(tile, 16, CYAN().gamma_multiply(if light() { 0.10 } else { 0.14 }));
+            painter.rect_stroke(tile, 16, Stroke::new(1.0_f32, CYAN().gamma_multiply(0.30)), StrokeKind::Inside);
+            icon(&painter, tile.center(), glyph, CYAN(), 13.0);
+            y += 86.0;
+        }
+        painter.text(Pos2::new(x, y + 10.0), Align2::CENTER_CENTER, title, title_font(18.0), TEXT());
+        let mut text = egui::text::LayoutJob::simple(hint.into(), FontId::proportional(13.0), MUTED(), (area.width() - 40.0).max(100.0));
+        text.halign = Align::Center;
+        painter.galley(Pos2::new(x, y + 30.0), painter.layout_job(text), MUTED());
+
+        let gap = 8.0;
+        let widths: &[f32] = if browser { &[136.0, 136.0] } else { &[160.0] };
+        let total = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
+        let at = |index: usize| Rect::from_min_size(Pos2::new(x - total / 2.0 + widths[..index].iter().map(|w| w + gap).sum::<f32>(), y + 68.0), vec2(widths[index], 34.0));
+        let ready = self.manager.enabled();
+        if ui.put(at(0), primary(action, ready)).clicked() {
+            if searching {
+                self.search.clear();
+            } else if self.filter != Filter::All {
+                self.filter = Filter::All;
+            } else if ready {
+                self.new_download();
+            }
+        }
+        if browser && ui.put(at(1), button("Add to browser")).clicked() {
+            self.add_to_browser();
         }
     }
 
@@ -4377,43 +4431,6 @@ fn nav(ui: &mut egui::Ui, rect: Rect, label: &str, glyph: &str, selected: bool, 
     response.clicked()
 }
 
-fn pixel_glow(painter: &egui::Painter, area: Rect) {
-    let cell = 54.0;
-    let gap = 4.0;
-    let columns = 15;
-    let rows = ((area.height() * 0.5) / cell).floor().clamp(3.0, 6.0) as i32;
-    let width = columns as f32 * cell;
-    let left = area.center().x - width / 2.0;
-    let bottom = area.bottom();
-    let glow_center = Pos2::new(area.center().x + width * 0.08, bottom - cell * 1.2);
-    let painter = painter.with_clip_rect(area);
-    for row in 0..rows {
-        for column in 0..columns {
-            let rect = Rect::from_min_size(
-                Pos2::new(left + column as f32 * cell, bottom - (row + 1) as f32 * cell),
-                vec2(cell - gap, cell - gap),
-            );
-            let t = column as f32 / (columns - 1) as f32;
-            let blue = Color32::from_rgb(70, 100, 200);
-            let pink = Color32::from_rgb(200, 90, 160);
-            let base = Color32::from_rgb(
-                (blue.r() as f32 * (1.0 - t) + pink.r() as f32 * t) as u8,
-                (blue.g() as f32 * (1.0 - t) + pink.g() as f32 * t) as u8,
-                (blue.b() as f32 * (1.0 - t) + pink.b() as f32 * t) as u8,
-            );
-            let dx = (rect.center().x - glow_center.x) / (width * 0.42);
-            let dy = (rect.center().y - glow_center.y) / (cell * rows as f32 * 0.75);
-            let strength = (1.0 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
-            let alpha = strength.powf(1.4) * 0.7 + 0.03;
-            painter.rect_filled(rect, 4, base.gamma_multiply(alpha));
-        }
-    }
-}
-
-
-
-
-
 fn paint_text(ui: &egui::Ui, x: f32, y: f32, text: &str, size: f32, color: Color32, end: f32) {
     let mut job = egui::text::LayoutJob::simple_singleline(text.into(), FontId::proportional(size), color);
     job.wrap.max_width = (end - x).max(0.0);
@@ -5202,6 +5219,45 @@ mod tests {
     }
 
     #[test]
+    fn the_empty_page_offers_the_next_step() {
+        let _turn = ui_lock();
+        let context = egui::Context::default();
+        let storage = tempfile::tempdir().unwrap();
+        let mut desktop = Desktop::new(&context, Some(storage.path().to_path_buf()));
+        // Reading the real clipboard has no place in a test.
+        desktop.manager.library.settings.clipboard = false;
+        desktop.set_page("downloads");
+        for (width, height) in [(775.0, 545.0), (1700.0, 1000.0)] {
+            for activity in [false, true] {
+                desktop.show_activity = activity;
+                let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, height));
+                let frame = |desktop: &mut Desktop, events: Vec<egui::Event>| context.run(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |context| desktop.draw(context));
+                let find = |desktop: &mut Desktop, label: &str| {
+                    frame(desktop, vec![]);
+                    frame(desktop, vec![]).shapes.iter().rev().find_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) if text.galley.text() == label => Some(text.visual_bounding_rect().center()),
+                        _ => None,
+                    })
+                };
+                let click = |desktop: &mut Desktop, label: &str| {
+                    let pos = find(desktop, label).unwrap_or_else(|| panic!("no \"{label}\" at {width} x {height}"));
+                    let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+                    frame(desktop, vec![egui::Event::PointerMoved(pos), button(true)]);
+                    frame(desktop, vec![button(false)]);
+                };
+                click(&mut desktop, "New download");
+                assert!(matches!(desktop.dialog.take(), Some(Dialog::Add(_))));
+                desktop.search = "nothing like this".into();
+                click(&mut desktop, "Clear search");
+                assert!(desktop.search.is_empty());
+                desktop.filter = Filter::Completed;
+                click(&mut desktop, "Show all downloads");
+                assert!(desktop.filter == Filter::All);
+            }
+        }
+    }
+
+    #[test]
     fn settings_save_themselves_but_keep_the_old_value_of_a_bad_address() {
         let _turn = ui_lock();
         let context = egui::Context::default();
@@ -5303,6 +5359,10 @@ mod tests {
             ("light", "downloads", vec2(1400.0, 690.0)),
             ("dark", "downloads-small", vec2(1030.0, 690.0)),
             ("dark", "downloads-bulk", vec2(775.0, 545.0)),
+            ("dark", "downloads-empty", vec2(1400.0, 800.0)),
+            ("light", "downloads-empty", vec2(1030.0, 690.0)),
+            ("dark", "downloads-empty-connected", vec2(775.0, 545.0)),
+            ("dark", "downloads-empty-filter", vec2(1030.0, 690.0)),
             ("light", "downloads-bulk", vec2(1030.0, 690.0)),
             ("dark", "dialog-remove-bulk", vec2(1030.0, 690.0)),
             ("dark", "activity", vec2(1030.0, 690.0)),
@@ -5345,6 +5405,16 @@ mod tests {
             desktop.updates.tools = Some(Ok("yt-dlp is up to date".into()));
             desktop.inspector = true;
             desktop.set_page(page.trim_end_matches("-small").trim_end_matches("-bulk"));
+            if page.contains("-empty") {
+                desktop.set_page("downloads");
+                desktop.manager.library.downloads.clear();
+                if page.ends_with("-connected") {
+                    desktop.manager.library.extension_in.insert("Chrome".into());
+                }
+                if page.ends_with("-filter") {
+                    desktop.filter = Filter::Completed;
+                }
+            }
             if page.ends_with("-bulk") {
                 desktop.inspector = false;
                 desktop.selected = [9000, 9001, 9002, 9003].into();
