@@ -3,6 +3,23 @@
 Notable changes in each ByteBoost version. Downloads are on the
 [releases page](https://github.com/biztype/byteboost/releases).
 
+## 1.0.4
+
+### Added
+
+- On Windows, a download from the browser starts ByteBoost when it is closed, instead of an error.
+
+### Changed
+
+- On Windows, closing the window keeps ByteBoost running by the clock, so downloads and the browser
+  button go on. Click its icon to open it, or right-click it to quit. Settings can turn this off.
+- Downloads from the browser open only the small New Task form, not the whole ByteBoost window.
+
+### Fixed
+
+- Photos from an Instagram set are named after the account and post, in order, instead of a long number.
+- The Instagram button no longer pushes Save out of a narrow post; it moves under Save instead.
+
 ## 1.0.3
 
 ### Added
