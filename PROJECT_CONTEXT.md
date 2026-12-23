@@ -136,9 +136,10 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
    Describe the version in `CHANGELOG.md`; the check fails without an entry.
 2. Get that onto `main`, then open Actions > Release > Run workflow and tick Publish. It creates the
    tag `vX.Y.Z`. (Pushing the tag yourself also works; a tag that doesn't match the version is refused.)
-3. Windows and Linux are published once both build. The Mac app joins the same release when its
-   build finishes; until then the Mac link gives the previous version. If GitHub had no free Mac
-   ("not acquired by Runner"), open the run and choose Re-run failed jobs.
+3. Windows and Linux are published once both build. `macos.yml` then builds the Mac app and adds it to
+   the same release; until then the Mac link gives the previous version. GitHub often has no free Mac
+   ("not acquired by Runner"), so it asks for four kinds at once and tries again every two hours.
+   A cancelled macOS run only means there was no free Mac. A red one means the app did not build.
 4. README links use `releases/latest/download/<name without version>`; the workflow publishes
    those copies and then checks that every link opens. Never link to a fixed version.
 5. The app's auto-update reads `releases/latest` of `biztype/byteboost`, or of the repo set

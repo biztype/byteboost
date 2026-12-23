@@ -1,19 +1,140 @@
-# Runs the tests on a Mac. Separate from CI because GitHub sometimes has no free Mac for hours,
-# which would leave every change marked as failed. Releases also run these tests before a Mac build.
+# Builds the Mac app and adds it to the latest release.
+#
+# GitHub often has no free Mac and gives up on a job after 15 minutes ("not acquired by Runner").
+# So this asks for every kind of Mac at once, uses the first that builds, and tries again every two
+# hours until the latest release has its Mac app. A run that got no Mac ends as "cancelled", which
+# is normal; a red one means the app did not build. release.yml starts this after publishing.
+#
+# Optional repository secrets for a signed, notarized Mac app:
+#   MACOS_CERTIFICATE (base64 .p12), MACOS_CERTIFICATE_PASSWORD, MACOS_SIGN_IDENTITY,
+#   APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
 name: macOS
 
 on:
   schedule:
-    - cron: '0 7 * * 1'  # Mondays
+    - cron: '23 */2 * * *'
   workflow_dispatch:
+  pull_request:  # only builds, to try a change to the Mac files
+    paths: ['macos/**', '.github/workflows/macos.yml']
 
 permissions:
   contents: read
 
+# One at a time, so two runs never add the same file.
+concurrency:
+  group: macos-${{ github.event.pull_request.number || 'release' }}
+
 jobs:
-  test:
-    runs-on: macos-15-intel
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then echo "build=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          tag=$(gh release view --json tagName --jq .tagName)
+          files=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if echo "$files" | grep -qx "ByteBoost-${tag#v}-macos.dmg"; then
+            echo "$tag already has its Mac app."
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.build
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each builds one app for both Apple silicon and Intel.
+        mac: [macos-15-intel, macos-26-intel, macos-15, macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
+    env:
+      HAS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@v6
+        with: { ref: '${{ needs.plan.outputs.tag }}' }  # empty: the pull request
       - run: rustup update stable
       - run: cargo test --manifest-path native/Cargo.toml --locked
+      - name: Import the signing certificate
+        if: env.HAS_CERTIFICATE == 'true'
+        env:
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          echo "$MACOS_CERTIFICATE" | base64 --decode > cert.p12
+          security create-keychain -p ci build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import cert.p12 -k build.keychain -P "$MACOS_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k ci build.keychain
+          rm cert.p12
+          xcrun notarytool store-credentials byteboost --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD"
+          echo "MACOS_NOTARY_PROFILE=byteboost" >> "$GITHUB_ENV"
+      - run: sh macos/build.sh
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      - name: The app in the disk image starts and suits both kinds of Mac
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint /tmp/byteboost Build/macos/*.dmg >/dev/null
+          app=/tmp/byteboost/ByteBoost.app
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/byteboost" -verify_arch arm64 x86_64
+          "$app/Contents/MacOS/byteboost" --hidden & pid=$!
+          sleep 10
+          kill -0 "$pid" || { echo "ByteBoost closed by itself."; exit 1; }
+          kill "$pid"; wait "$pid" || true
+          hdiutil detach /tmp/byteboost -force >/dev/null
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ matrix.mac }}
+          path: |
+            Build/macos/*.dmg
+            Build/macos/SHA256SUMS-macos.txt
+          if-no-files-found: error
+
+  # Runs beside the builds: adds the first finished app to the release, then stops the others.
+  publish:
+    needs: plan
+    if: needs.plan.outputs.build && needs.plan.outputs.tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    permissions:
+      actions: write
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - name: Add the first finished Mac app to the release
+        run: |
+          stop() { gh run cancel "$GITHUB_RUN_ID"; sleep 60; exit 0; }
+          started=$(date +%s)
+          while sleep 20; do
+            # One line per Mac: its state, its result and its kind.
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/jobs" --jq '.jobs[] | select(.name | startswith("build (")) | "\(.status) \(.conclusion) \(.name[7:-1])"') || continue
+            [ -n "$jobs" ] || continue
+            mac=$(echo "$jobs" | awk '$1 == "completed" && $2 == "success" { print $3; exit }')
+            if [ -n "$mac" ]; then
+              gh run download "$GITHUB_RUN_ID" --name "$mac" --dir files
+              cp "files/ByteBoost-${TAG#v}-macos.dmg" files/ByteBoost-macos.dmg
+              gh release upload "$TAG" files/* --clobber
+              echo "Added the Mac app built on $mac to $TAG."
+              if echo "$jobs" | grep -qv '^completed'; then stop; fi
+              exit 0
+            fi
+            if echo "$jobs" | grep -q '^in_progress'; then continue; fi
+            if echo "$jobs" | grep -q '^completed failure'; then echo "The Mac app did not build."; exit 1; fi
+            if [ $(($(date +%s) - started)) -gt 780 ]; then echo "No free Mac. The next run tries again."; stop; fi
+          done
