@@ -200,6 +200,10 @@ fn SELECTION() -> Color32 {
 const ROW_H: f32 = 52.0;
 const HEAD_H: f32 = 34.0;
 const CHECK_W: f32 = 36.0;
+const PRIORITIES: [(i8, &str); 3] = [(1, "High"), (0, "Normal"), (-1, "Low")];
+/// Speed limits offered for a task, in KiB per second.
+const TASK_LIMITS: [(u64, &str); 7] =
+    [(0, "No limit"), (256, "256 KB/s"), (512, "512 KB/s"), (1024, "1 MB/s"), (2048, "2 MB/s"), (5120, "5 MB/s"), (10240, "10 MB/s")];
 const HEADER_H: f32 = 56.0;
 const SIDEBAR_W: f32 = 220.0;
 
@@ -431,8 +435,8 @@ enum Dialog {
     Checksum(ChecksumDialog),
     Schedule(ScheduleDialog),
     Browser(BrowserDialog),
-    /// Task id and whether to also delete the downloaded file.
-    Remove(u64, bool),
+    /// Task ids and whether to also delete the downloaded files.
+    Remove(Vec<u64>, bool),
     Queue(String, Option<String>),
 }
 
@@ -456,6 +460,8 @@ pub struct Desktop {
     /// Sorted column index and whether ascending.
     sort: Option<(usize, bool)>,
     selected: std::collections::HashSet<u64>,
+    /// Rows were ticked rather than clicked, so the table shows what can be done with them.
+    ticked: bool,
     /// Notifications already seen on the Notifications page.
     seen_events: usize,
     /// Notifications already shown as toasts.
@@ -513,6 +519,7 @@ impl Desktop {
             visible: DEFAULT_VISIBLE,
             sort: None,
             selected: Default::default(),
+            ticked: false,
             seen_events: events,
             toasted: events,
             toast: None,
@@ -1379,6 +1386,8 @@ impl Desktop {
         let all_time: u64 = self.manager.library.daily.values().sum();
         let width = (area.width() - gap * 3.0) / 4.0;
         let wide = width >= 250.0;
+        // In the smallest windows a card has room for its name and figure only.
+        let compact = width < 170.0;
         let card_at = |index: usize| Rect::from_min_size(Pos2::new(area.left() + index as f32 * (width + gap), area.top()), vec2(width, CARD_H));
         let painter = ui.painter().clone();
         let head_y = |r: Rect| r.top() + 24.0;
@@ -1402,7 +1411,9 @@ impl Desktop {
         // Tasks: total, a stacked bar of states, and a legend.
         let r = card_at(1);
         stat_card(&painter, r, "Tasks", "queue", Color32::from_rgb(0xA7, 0x8B, 0xFA));
-        painter.text(Pos2::new(r.right() - 14.0, head_y(r)), Align2::RIGHT_CENTER, format!("{total} total"), mono(11.0), MUTED());
+        if !compact {
+            painter.text(Pos2::new(r.right() - 14.0, head_y(r)), Align2::RIGHT_CENTER, format!("{total} total"), mono(11.0), MUTED());
+        }
         let galley = big_number(&painter, Pos2::new(r.left() + 16.0, value_y(r)), &active.to_string(), TEXT());
         painter.text(Pos2::new(galley.right() + 6.0, value_y(r) + 5.0), Align2::LEFT_CENTER, "running now", FontId::proportional(12.0), MUTED());
         let bar = Rect::from_min_max(Pos2::new(r.left() + 16.0, r.bottom() - 38.0), Pos2::new(r.right() - 16.0, r.bottom() - 32.0));
@@ -1416,7 +1427,7 @@ impl Desktop {
             painter.circle_filled(Pos2::new(x + 3.0, r.bottom() - 17.0), 3.0, tone);
             let label = if wide { format!("{count} {word}") } else { count.to_string() };
             let text = painter.text(Pos2::new(x + 10.0, r.bottom() - 17.0), Align2::LEFT_CENTER, label, FontId::proportional(11.5), MUTED());
-            x = text.right() + 12.0;
+            x = text.right() + if compact { 8.0 } else { 12.0 };
         }
 
         // Transferred: today or all time, with the last seven days as bars.
@@ -1424,9 +1435,11 @@ impl Desktop {
         stat_card(&painter, r, if wide { "Transferred" } else { "Data" }, "history", GOOD());
         let (pill_w, labels) = if wide { (54.0, ["Today", "All time"]) } else { (36.0, ["Day", "All"]) };
         let toggle = Rect::from_min_size(Pos2::new(r.right() - 14.0 - (pill_w * 2.0 + 4.0), head_y(r) - 11.0), vec2(pill_w * 2.0 + 4.0, 22.0));
-        painter.rect_filled(toggle, 6, PANEL());
-        painter.rect_stroke(toggle, 6, Stroke::new(1.0_f32, BORDER()), StrokeKind::Inside);
-        for (index, label) in labels.into_iter().enumerate() {
+        if !compact {
+            painter.rect_filled(toggle, 6, PANEL());
+            painter.rect_stroke(toggle, 6, Stroke::new(1.0_f32, BORDER()), StrokeKind::Inside);
+        }
+        for (index, label) in labels.into_iter().enumerate().filter(|_| !compact) {
             let on = self.transfer_all == (index == 1);
             let pill = Rect::from_min_size(toggle.min + vec2(2.0 + index as f32 * pill_w, 2.0), vec2(pill_w, 18.0));
             if on {
@@ -1437,9 +1450,11 @@ impl Desktop {
                 self.transfer_all = index == 1;
             }
         }
-        big_number(&painter, Pos2::new(r.left() + 16.0, value_y(r)), &bytes(if self.transfer_all { all_time } else { today }), TEXT());
+        big_number(&painter, Pos2::new(r.left() + 16.0, value_y(r)), &bytes(if self.transfer_all && !compact { all_time } else { today }), TEXT());
         let bars = Rect::from_min_max(Pos2::new(r.left() + r.width() * 0.52, r.top() + 48.0), Pos2::new(r.right() - 14.0, r.bottom() - 12.0));
-        week_bars(&painter, bars, &week, GOOD());
+        if !compact {
+            week_bars(&painter, bars, &week, GOOD());
+        }
         let week_total: u64 = week.iter().sum();
         let caption = if wide { format!("{} this week", bytes(week_total)) } else { format!("{} / 7d", bytes(week_total)) };
         painter.text(Pos2::new(r.left() + 16.0, r.bottom() - 17.0), Align2::LEFT_CENTER, caption, FontId::proportional(11.5), MUTED());
@@ -1453,8 +1468,15 @@ impl Desktop {
             painter.rect_filled(r, 12, overlay(5));
             painter.rect_stroke(r, 12, Stroke::new(1.0_f32, BORDER()), StrokeKind::Inside);
         }
-        painter.text(Pos2::new(r.right() - 14.0, head_y(r)), Align2::RIGHT_CENTER, "Change", title_font(11.0), CYAN());
-        let mode = if limit > 0 { "Limited" } else { "Standard" };
+        if !compact {
+            painter.text(Pos2::new(r.right() - 14.0, head_y(r)), Align2::RIGHT_CENTER, "Change", title_font(11.0), CYAN());
+        }
+        let mode = match (limit > 0, compact) {
+            (true, false) => "Limited",
+            (false, false) => "Standard",
+            (true, true) => "On",
+            (false, true) => "Off",
+        };
         big_number(&painter, Pos2::new(r.left() + 16.0, value_y(r)), mode, if limit > 0 { WARN() } else { TEXT() });
         let gauge = Rect::from_min_max(Pos2::new(r.left() + 16.0, r.bottom() - 38.0), Pos2::new(r.right() - 16.0, r.bottom() - 32.0));
         painter.rect_filled(gauge, 3, HIGHEST());
@@ -1880,15 +1902,8 @@ impl Desktop {
                 .filter(|j| self.selected.contains(&j.id) && !j.state.active())
                 .map(|j| j.id)
                 .collect();
-            if ui.add_enabled(!picked.is_empty(), egui::Button::new("Remove selected")).clicked() {
-                if picked.len() == 1 {
-                    self.dialog = Some(Dialog::Remove(picked[0], false));
-                } else {
-                    for id in picked {
-                        self.manager.remove(id, false);
-                    }
-                    self.selected.clear();
-                }
+            if ui.add_enabled(!picked.is_empty(), egui::Button::new("Remove selected…")).clicked() {
+                self.dialog = Some(Dialog::Remove(picked, false));
             }
             let finished: Vec<u64> = self.manager.library.downloads.iter().filter(|j| j.state == State::Complete).map(|j| j.id).collect();
             if ui.add_enabled(!finished.is_empty(), egui::Button::new("Clear completed")).clicked() {
@@ -1938,9 +1953,97 @@ impl Desktop {
             .map(|j| j.id)
             .collect();
         if tool_button(ui, "play", !startable.is_empty(), true).on_hover_text(format!("Resume {scope}")).clicked() {
-            for id in startable {
-                self.manager.resume(id);
+            self.manager.resume_many(&startable);
+        }
+    }
+
+    /// The ticked tasks, in the order of the list.
+    fn picked(&self) -> Vec<Download> {
+        self.shown().into_iter().filter(|j| self.selected.contains(&j.id)).collect()
+    }
+
+    /// What can be done with the ticked tasks; takes the place of the column titles.
+    fn bulk_bar(&mut self, ui: &mut egui::Ui, area: Rect) {
+        let jobs = self.picked();
+        let builder = UiBuilder::new().max_rect(area).layout(Layout::left_to_right(Align::Center));
+        ui.scope_builder(builder, |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().button_padding = vec2(9.0, 3.0);
+            ui.label(heading(format!("{} selected", jobs.len()), 12.0).color(TEXT()));
+            ui.add_space(6.0);
+            self.bulk_actions(ui, &jobs, small_button);
+            egui::menu::menu_custom_button(ui, small_button("More"), |ui| self.bulk_options(ui, &jobs));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.add(small_button("Clear")).on_hover_text("Untick every download").clicked() {
+                    self.selected.clear();
+                }
+            });
+        });
+    }
+
+    fn bulk_actions(&mut self, ui: &mut egui::Ui, jobs: &[Download], button: fn(&str) -> egui::Button<'_>) {
+        let ids = |wanted: &dyn Fn(&Download) -> bool| jobs.iter().filter(|j| wanted(j)).map(|j| j.id).collect::<Vec<_>>();
+        let start = ids(&|j| matches!(j.state, State::Queued | State::Paused | State::Failed) && !self.manager.is_waiting(j.id));
+        let pause = ids(&|j| j.state == State::Downloading || self.manager.retrying(j.id) || self.manager.is_waiting(j.id));
+        let remove = ids(&|j| !j.state.active());
+        if ui.add_enabled(!start.is_empty(), button("Resume")).clicked() {
+            self.manager.resume_many(&start);
+            ui.close_menu();
+        }
+        if ui.add_enabled(!pause.is_empty(), button("Pause")).clicked() {
+            for id in pause {
+                self.manager.pause(id, false);
             }
+            ui.close_menu();
+        }
+        let response = ui.add_enabled(!remove.is_empty(), button("Remove…"));
+        if response.on_disabled_hover_text("Pause these downloads first").clicked() {
+            self.dialog = Some(Dialog::Remove(remove, false));
+            ui.close_menu();
+        }
+    }
+
+    fn bulk_options(&mut self, ui: &mut egui::Ui, jobs: &[Download]) {
+        let open: Vec<&Download> = jobs.iter().filter(|j| j.state != State::Complete).collect();
+        let idle: Vec<u64> = open.iter().filter(|j| !j.state.active()).map(|j| j.id).collect();
+        let queues: Vec<_> = self.manager.library.queues.iter().map(|queue| (queue.id, queue.name.clone())).collect();
+        if queues.len() > 1 && !idle.is_empty() {
+            ui.menu_button("Move to queue", |ui| {
+                for (queue, name) in queues {
+                    if ui.button(name).clicked() {
+                        for id in &idle {
+                            self.manager.move_to_queue(*id, queue);
+                        }
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
+        if !open.is_empty() {
+            ui.menu_button("Priority", |ui| {
+                for (value, label) in PRIORITIES {
+                    if ui.radio(open.iter().all(|j| j.options.priority == value), label).clicked() {
+                        for job in &open {
+                            self.manager.set_priority(job.id, value);
+                        }
+                        ui.close_menu();
+                    }
+                }
+            });
+            ui.menu_button("Speed limit for each", |ui| {
+                for (kib, label) in TASK_LIMITS {
+                    if ui.radio(open.iter().all(|j| j.options.limit_kib == kib), label).clicked() {
+                        for job in &open {
+                            self.manager.set_task_limit(job.id, kib);
+                        }
+                        ui.close_menu();
+                    }
+                }
+            });
+        }
+        if ui.button("Copy links").clicked() {
+            ui.ctx().copy_text(jobs.iter().map(|j| j.url.as_str()).collect::<Vec<_>>().join("\n"));
+            ui.close_menu();
         }
     }
 
@@ -2034,9 +2137,14 @@ impl Desktop {
                 self.selected.clear();
             } else {
                 self.selected = shown.iter().map(|j| j.id).collect();
+                self.ticked = true;
             }
         }
-        for (index, left, right) in &columns {
+        let bulk = self.ticked && some;
+        if bulk {
+            self.bulk_bar(ui, header.with_min_x(header.left() + 4.0 + CHECK_W + 12.0).with_max_x(header.right() - 12.0));
+        }
+        for (index, left, right) in columns.iter().filter(|_| !bulk) {
             let col = &COLUMNS[*index];
             let pad = 12.0;
             let cell = Rect::from_min_max(Pos2::new(*left, header.top()), Pos2::new(*right, header.bottom()));
@@ -2113,7 +2221,12 @@ impl Desktop {
             if selected {
                 self.selected.remove(&job.id);
             } else {
+                if !self.ticked {
+                    // Clicking a row only shows its details; ticking starts a new choice.
+                    self.selected.clear();
+                }
                 self.selected.insert(job.id);
+                self.ticked = true;
             }
         }
         let segments = self.task_segments(job.id);
@@ -2221,12 +2334,15 @@ impl Desktop {
                 if !self.selected.remove(&job.id) {
                     self.selected.insert(job.id);
                 }
+                self.ticked = true;
             } else {
                 self.selected.clear();
                 self.selected.insert(job.id);
+                self.ticked = false;
             }
         }
         if response.secondary_clicked() && !selected {
+            self.ticked = false;
             self.selected.clear();
             self.selected.insert(job.id);
         }
@@ -2774,6 +2890,14 @@ impl Desktop {
     }
 
     fn file_menu(&mut self, ui: &mut egui::Ui, job: &Download) {
+        if self.selected.len() > 1 && self.selected.contains(&job.id) {
+            let jobs = self.picked();
+            ui.label(RichText::new(format!("{} selected", jobs.len())).size(12.0).color(MUTED()));
+            self.bulk_actions(ui, &jobs, |text| egui::Button::new(text));
+            ui.separator();
+            self.bulk_options(ui, &jobs);
+            return;
+        }
         if let Some(path) = &job.saved_file {
             if ui.button("Open file").clicked() {
                 self.open_path(path);
@@ -2850,7 +2974,7 @@ impl Desktop {
         }
         if !matches!(job.state, State::Complete) {
             ui.menu_button("Priority", |ui| {
-                for (value, label) in [(1, "High"), (0, "Normal"), (-1, "Low")] {
+                for (value, label) in PRIORITIES {
                     if ui.radio(job.options.priority == value, label).clicked() {
                         self.manager.set_priority(job.id, value);
                         ui.close_menu();
@@ -2858,7 +2982,7 @@ impl Desktop {
                 }
             });
             ui.menu_button("Speed limit", |ui| {
-                for (kib, label) in [(0, "No limit"), (256, "256 KB/s"), (512, "512 KB/s"), (1024, "1 MB/s"), (2048, "2 MB/s"), (5120, "5 MB/s"), (10240, "10 MB/s")] {
+                for (kib, label) in TASK_LIMITS {
                     if ui.radio(job.options.limit_kib == kib, label).clicked() {
                         self.manager.set_task_limit(job.id, kib);
                         ui.close_menu();
@@ -2872,7 +2996,7 @@ impl Desktop {
             ui.close_menu();
         }
         if !job.state.active() && ui.button("Remove…").clicked() {
-            self.dialog = Some(Dialog::Remove(job.id, false));
+            self.dialog = Some(Dialog::Remove(vec![job.id], false));
             ui.close_menu();
         }
     }
@@ -2892,6 +3016,7 @@ impl Desktop {
         let title = match &dialog {
             Dialog::Add(_) => "New Task",
             Dialog::Schedule(_) => "Queue Schedule",
+            Dialog::Remove(ids, _) if ids.len() > 1 => "Remove Tasks",
             Dialog::Remove(..) => "Remove Task",
             Dialog::Queue(_, _) => "New Queue",
             Dialog::Checksum(_) => "Verify checksum",
@@ -2913,7 +3038,7 @@ impl Desktop {
                         Dialog::Add(form) => self.add_form(ui, form),
                         Dialog::Schedule(form) => self.schedule_form(ui, form),
                         Dialog::Queue(name, error) => self.queue_form(ui, name, error),
-                        Dialog::Remove(id, delete) => self.remove_form(ui, *id, delete),
+                        Dialog::Remove(ids, delete) => self.remove_form(ui, ids, delete),
                         Dialog::Checksum(form) => self.checksum_form(ui, form),
                         Dialog::Grabber(form) => self.grabber_form(ui, form),
                         Dialog::Phone => self.phone_form(ui),
@@ -3606,20 +3731,24 @@ impl Desktop {
         keep
     }
 
-    fn remove_form(&mut self, ui: &mut egui::Ui, id: u64, delete_file: &mut bool) -> bool {
-        let job = self.manager.library.downloads.iter().find(|j| j.id == id).cloned();
-        let name = job.as_ref().map(|j| j.name.clone()).unwrap_or_default();
-        let saved = job.as_ref().and_then(|j| j.saved_file.clone()).filter(|path| path.is_file());
+    fn remove_form(&mut self, ui: &mut egui::Ui, ids: &[u64], delete_file: &mut bool) -> bool {
+        let jobs: Vec<&Download> = self.manager.library.downloads.iter().filter(|j| ids.contains(&j.id)).collect();
+        let saved = jobs.iter().filter(|j| j.saved_file.as_ref().is_some_and(|path| path.is_file())).count();
+        let (name, removes) = match jobs.as_slice() {
+            [job] => (job.name.clone(), "This removes the task and deletes any unfinished parts."),
+            _ => (format!("{} downloads", jobs.len()), "This removes the tasks and deletes any unfinished parts."),
+        };
         ui.label(heading(name, 13.5).color(TEXT()));
-        ui.label(RichText::new("This removes the task and deletes any unfinished parts.").size(12.0).color(MUTED()));
-        if saved.is_some() {
+        ui.label(RichText::new(removes).size(12.0).color(MUTED()));
+        if saved > 0 {
             ui.add_space(4.0);
-            ui.checkbox(delete_file, "Also delete the downloaded file");
+            let files = if saved == 1 { "Also delete the downloaded file".to_owned() } else { format!("Also delete the {saved} downloaded files") };
+            ui.checkbox(delete_file, files);
         } else {
             ui.label(RichText::new("Finished files stay in their folder.").size(12.0).color(MUTED()));
         }
         let mut remove = false;
-        let label = if *delete_file && saved.is_some() { "Remove and delete" } else { "Remove" };
+        let label = if *delete_file && saved > 0 { "Remove and delete" } else { "Remove" };
         let keep = footer(ui, |ui| {
             remove = ui
                 .add(egui::Button::new(heading(label, 12.5).color(Color32::WHITE)).fill(Color32::from_rgb(190, 50, 50)).corner_radius(6).min_size(vec2(84.0, 30.0)))
@@ -3627,8 +3756,10 @@ impl Desktop {
             !ui.add(button("Cancel")).clicked()
         });
         if remove {
-            self.manager.remove(id, *delete_file && saved.is_some());
-            self.selected.remove(&id);
+            for id in ids {
+                self.manager.remove(*id, *delete_file && saved > 0);
+                self.selected.remove(id);
+            }
             return false;
         }
         keep
@@ -4073,6 +4204,11 @@ fn button(text: &str) -> egui::Button<'_> {
         .stroke(Stroke::new(1.0_f32, BORDER()))
         .corner_radius(8)
         .min_size(vec2(0.0, 32.0))
+}
+
+/// A button that fits in the table's title row.
+fn small_button(text: &str) -> egui::Button<'_> {
+    egui::Button::new(RichText::new(text).size(12.0)).fill(FIELD()).stroke(Stroke::new(1.0_f32, BORDER())).corner_radius(6).min_size(vec2(0.0, 24.0))
 }
 
 fn primary(text: &str, ready: bool) -> egui::Button<'_> {
@@ -4849,7 +4985,8 @@ mod tests {
     #[test]
     fn dialogs_keep_a_compact_stable_height() {
         for (name, dialog) in [
-            ("remove", Dialog::Remove(9000, false)),
+            ("remove", Dialog::Remove(vec![9000], false)),
+            ("remove several", Dialog::Remove(vec![9001, 9002, 9003], false)),
             ("queue", Dialog::Queue(String::new(), None)),
         ] {
             let heights = dialog_heights(dialog, 12);
@@ -5011,6 +5148,60 @@ mod tests {
     }
 
     #[test]
+    fn ticked_downloads_can_be_changed_together() {
+        let _turn = ui_lock();
+        let context = egui::Context::default();
+        let storage = tempfile::tempdir().unwrap();
+        let mut desktop = Desktop::new(&context, Some(storage.path().to_path_buf()));
+        desktop.seed_demo();
+        desktop.set_page("downloads");
+        desktop.selected.clear();
+        // The smallest window the app allows.
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(775.0, 545.0));
+        let frame = |desktop: &mut Desktop, events: Vec<egui::Event>| context.run(egui::RawInput { screen_rect: Some(screen), events, ..Default::default() }, |context| desktop.draw(context));
+        let find = |desktop: &mut Desktop, label: &str| {
+            frame(desktop, vec![]);
+            frame(desktop, vec![]).shapes.iter().rev().find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text() == label => Some(text.visual_bounding_rect()),
+                _ => None,
+            })
+        };
+        let click = |desktop: &mut Desktop, pos: Pos2| {
+            let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            frame(desktop, vec![egui::Event::PointerMoved(pos), button(true)]);
+            frame(desktop, vec![button(false)]);
+            frame(desktop, vec![]);
+        };
+        assert!(find(&mut desktop, "Resume").is_none());
+        // The box left of the column titles ticks every row.
+        let name = find(&mut desktop, "Name").unwrap();
+        click(&mut desktop, Pos2::new(name.left() - 30.0, name.center().y));
+        let all = desktop.manager.library.downloads.len();
+        assert_eq!(desktop.selected.len(), all);
+        assert!(find(&mut desktop, "Name").is_none(), "the actions replace the titles");
+        let more = find(&mut desktop, "More").unwrap();
+        let clear = find(&mut desktop, "Clear").unwrap();
+        assert!(more.right() + 12.0 < clear.left() && clear.right() < screen.right(), "the buttons fit: {more:?} {clear:?}");
+        click(&mut desktop, more.center());
+        let priority = find(&mut desktop, "Priority").unwrap();
+        click(&mut desktop, priority.center());
+        let high = find(&mut desktop, "High").unwrap();
+        click(&mut desktop, high.center());
+        let raised = desktop.manager.library.downloads.iter().filter(|j| j.options.priority == 1).count();
+        assert_eq!(raised, desktop.manager.library.downloads.iter().filter(|j| j.state != State::Complete).count());
+        let remove = find(&mut desktop, "Remove…").unwrap();
+        click(&mut desktop, remove.center());
+        assert!(matches!(&desktop.dialog, Some(Dialog::Remove(ids, false)) if ids.len() > 1 && ids.len() < all), "running downloads stay");
+        let confirm = find(&mut desktop, "Remove").unwrap();
+        click(&mut desktop, confirm.center());
+        assert!(desktop.dialog.is_none());
+        assert!(desktop.manager.library.downloads.iter().all(|j| j.state.active()));
+        let clear = find(&mut desktop, "Clear").unwrap();
+        click(&mut desktop, clear.center());
+        assert!(desktop.selected.is_empty() && find(&mut desktop, "Name").is_some());
+    }
+
+    #[test]
     fn settings_save_themselves_but_keep_the_old_value_of_a_bad_address() {
         let _turn = ui_lock();
         let context = egui::Context::default();
@@ -5111,6 +5302,9 @@ mod tests {
             ("dark", "downloads", vec2(1400.0, 690.0)),
             ("light", "downloads", vec2(1400.0, 690.0)),
             ("dark", "downloads-small", vec2(1030.0, 690.0)),
+            ("dark", "downloads-bulk", vec2(775.0, 545.0)),
+            ("light", "downloads-bulk", vec2(1030.0, 690.0)),
+            ("dark", "dialog-remove-bulk", vec2(1030.0, 690.0)),
             ("dark", "activity", vec2(1030.0, 690.0)),
             ("light", "activity", vec2(1030.0, 690.0)),
             ("dark", "queues", vec2(1030.0, 690.0)),
@@ -5150,7 +5344,12 @@ mod tests {
             desktop.updates.app = Some(Ok(None));
             desktop.updates.tools = Some(Ok("yt-dlp is up to date".into()));
             desktop.inspector = true;
-            desktop.set_page(page.trim_end_matches("-small"));
+            desktop.set_page(page.trim_end_matches("-small").trim_end_matches("-bulk"));
+            if page.ends_with("-bulk") {
+                desktop.inspector = false;
+                desktop.selected = [9000, 9001, 9002, 9003].into();
+                desktop.ticked = true;
+            }
             let complete = desktop.manager.library.downloads.iter().find(|j| j.state == State::Complete).map(|j| j.id).unwrap_or(0);
             desktop.dialog = match page {
                 "dialog-grabber" => Some(Dialog::Grabber(GrabberDialog {
@@ -5197,6 +5396,7 @@ mod tests {
                     }
                     Some(Dialog::Browser(form))
                 }
+                "dialog-remove-bulk" => Some(Dialog::Remove(vec![9001, 9002, 9003], false)),
                 "dialog-schedule" => {
                     desktop.open_schedule(0);
                     desktop.dialog.take()
