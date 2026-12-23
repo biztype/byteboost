@@ -3,6 +3,13 @@
 Notable changes in each ByteBoost version. Downloads are on the
 [releases page](https://github.com/biztype/byteboost/releases).
 
+## 1.0.5
+
+### Fixed
+
+- The New Task form no longer grows past the screen with long links, such as Instagram photos, which
+  hid its Download button. Each link now takes one row, in a box that scrolls.
+
 ## 1.0.4
 
 ### Added

@@ -1836,7 +1836,7 @@ dependencies = [
 
 [[package]]
 name = "parcel-downloads"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "aes",
  "arboard",
