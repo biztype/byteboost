@@ -9,8 +9,8 @@ In Finder, right-click the installed app and choose Show Package Contents
 to find it. Choose the folder that contains manifest.json, not a ZIP file.
 
 Chromium-based browsers
-  Easiest: open ByteBoost and click "Add to browser" on the left, then
-  Install next to your browser. It gives you what to paste. Or do it by hand:
+  Easiest: open ByteBoost and click "Add to browser" on the left. It lists
+  the steps for your browser and has ready what to paste. Or do it by hand:
   1. Open the browser menu and go to Extensions > Manage extensions.
   2. Turn on Developer mode on the extensions page.
   3. Choose Load unpacked and select the folder that contains manifest.json.

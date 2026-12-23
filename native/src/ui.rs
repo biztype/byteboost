@@ -357,16 +357,32 @@ struct SettingsForm {
 /// Adding the extension to a browser.
 struct BrowserDialog {
     browsers: Vec<crate::browsers::Browser>,
-    /// The browser being set up, and since when.
-    picked: Option<(usize, i64)>,
+    /// The browser whose steps are shown.
+    picked: usize,
+    /// When the user opened it from here.
+    opened: Option<i64>,
     folder: Option<PathBuf>,
-    folder_copied: bool,
+    /// What was copied last: the address of the extensions page or the folder.
+    copied: Option<Copied>,
     error: Option<String>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Copied {
+    Page,
+    Folder,
+}
+
+/// The steps in a small window that stays above the browser they are about.
+struct BrowserSteps {
+    form: BrowserDialog,
+    height: f32,
+    place: Option<Pos2>,
 }
 
 impl BrowserDialog {
     fn new() -> Self {
-        Self { browsers: crate::browsers::installed(), picked: None, folder: extension_folder(), folder_copied: false, error: None }
+        Self { browsers: crate::browsers::installed(), picked: 0, opened: None, folder: extension_folder(), copied: None, error: None }
     }
 }
 
@@ -473,6 +489,7 @@ pub struct Desktop {
     /// Downloads handed over by the browser extension; `None` when the link could not start.
     bridge: Option<std::sync::mpsc::Receiver<crate::bridge::Handoff>>,
     bridge_tried: bool,
+    browser_steps: Option<BrowserSteps>,
     /// The chosen section of the Settings page, and its fields while the page is open.
     section: Section,
     settings: Option<SettingsForm>,
@@ -517,6 +534,7 @@ impl Desktop {
             updates: UpdateState::default(),
             bridge: None,
             bridge_tried: false,
+            browser_steps: None,
             section: Section::General,
             settings: None,
             quitting: false,
@@ -585,7 +603,7 @@ impl Desktop {
 
     /// Nothing is downloading or being asked, so a restart loses nothing.
     fn nothing_to_do(&self) -> bool {
-        self.browser_form.is_none() && !matches!(self.dialog, Some(Dialog::Add(_))) && !self.manager.library.downloads.iter().any(|job| job.state.active() || self.manager.is_running(job.id))
+        self.browser_form.is_none() && self.browser_steps.is_none() && !matches!(self.dialog, Some(Dialog::Add(_))) && !self.manager.library.downloads.iter().any(|job| job.state.active() || self.manager.is_running(job.id))
     }
 
     /// Installs a waiting update once ByteBoost has been idle by the clock for a moment.
@@ -990,8 +1008,9 @@ impl Desktop {
 
     /// New Task for the browser, on its own: the main window stays as it was.
     fn show_browser_form(&mut self, context: &egui::Context) {
+        self.show_browser_steps(context);
         let Some(mut small) = self.browser_form.take() else {
-            crate::notify::set_busy(false);
+            crate::notify::set_busy(self.browser_steps.is_some());
             return;
         };
         crate::notify::set_busy(true);
@@ -1028,6 +1047,44 @@ impl Desktop {
         });
         if open {
             self.browser_form = Some(small);
+        }
+    }
+
+    /// The steps for adding the extension, once the browser is open: a browser in front of the
+    /// ByteBoost window would hide them.
+    fn show_browser_steps(&mut self, context: &egui::Context) {
+        let Some(mut steps) = self.browser_steps.take() else { return };
+        let place = *steps.place.get_or_insert_with(|| {
+            // Bottom right, clear of the taskbar and of the page's own buttons at the top.
+            let screen = context.input(|input| input.viewport().monitor_size).unwrap_or(vec2(1366.0, 768.0));
+            Pos2::new((screen.x - DIALOG_W - 24.0).max(0.0), (screen.y - steps.height - 90.0).max(0.0))
+        });
+        let builder = egui::ViewportBuilder::default()
+            .with_title(format!("Add to browser - {}", crate::model::APP_NAME))
+            .with_inner_size([DIALOG_W, steps.height])
+            .with_position(place)
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_always_on_top();
+        let open = context.show_viewport_immediate(egui::ViewportId::from_hash_of("browser-steps"), builder, |context, _| {
+            let open = egui::CentralPanel::default()
+                .frame(Frame::new().fill(DIALOG()))
+                .show(context, |ui| {
+                    let strip = Rect::from_min_size(ui.max_rect().min, vec2(DIALOG_W - 40.0, 36.0));
+                    drag_strip(ui, strip, "steps-drag");
+                    let shown = ui.scope(|ui| dialog_frame(ui, "Add ByteBoost to your browser", |ui| self.browser_steps_form(ui, &mut steps.form)));
+                    steps.height = shown.response.rect.height().ceil().max(120.0);
+                    shown.inner
+                })
+                .inner;
+            context
+                .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("steps-border")))
+                .rect_stroke(context.screen_rect(), 0, Stroke::new(1.0_f32, surface(52, 52, 52)), StrokeKind::Inside);
+            open && !context.input(|input| input.viewport().close_requested())
+        });
+        if open {
+            self.browser_steps = Some(steps);
         }
     }
 
@@ -1233,6 +1290,14 @@ impl Desktop {
         }));
     }
 
+    /// Shows how to add the extension, starting with a browser that doesn't have it.
+    fn add_to_browser(&mut self) {
+        let mut form = BrowserDialog::new();
+        form.picked = form.browsers.iter().position(|browser| !self.manager.library.extension_in.contains(browser.name)).unwrap_or(0);
+        self.browser_steps = None;
+        self.dialog = Some(Dialog::Browser(form));
+    }
+
     fn open_schedule(&mut self, id: u64) {
         if let Some(queue) = self.manager.library.queues.iter().find(|queue| queue.id == id) {
             self.dialog = Some(Dialog::Schedule(ScheduleDialog { queue: id, schedule: queue.schedule.clone(), error: None }));
@@ -1273,7 +1338,7 @@ impl Desktop {
         let browser = bell.translate(vec2(0.0, -40.0));
         ui.painter().hline(area.x_range(), browser.top() - 16.0, Stroke::new(1.0_f32, LINE()));
         if nav(ui, browser, "Add to browser", "globe", false, None) {
-            self.dialog = Some(Dialog::Browser(BrowserDialog::new()));
+            self.add_to_browser();
         }
         let badge = (unread > 0).then(|| if unread > 99 { "99+".to_owned() } else { unread.to_string() });
         if nav(ui, bell, "Notifications", "bell", self.page == Page::Notifications, badge) {
@@ -2617,7 +2682,7 @@ impl Desktop {
                     ui.add_space(6.0);
                     ui.horizontal(|ui| {
                         if ui.add(button("Add to browser")).clicked() {
-                            self.dialog = Some(Dialog::Browser(BrowserDialog::new()));
+                            self.add_to_browser();
                         }
                         if let Some(folder) = extension_folder() {
                             if ui.add(button("Open extension folder")).clicked() {
@@ -3427,76 +3492,97 @@ impl Desktop {
         footer(ui, |ui| !ui.add(primary("Done", true)).clicked())
     }
 
-    /// A row per browser with Install or Installed, then the last clicks browsers insist on.
+    /// The steps in the ByteBoost window; opening the browser moves them to their own window.
     fn browser_form(&mut self, ui: &mut egui::Ui, form: &mut BrowserDialog) -> bool {
-        let note = |ui: &mut egui::Ui, text: String, color: Color32| ui.label(RichText::new(text).size(11.5).color(color));
-        let step = |ui: &mut egui::Ui, text: &str| ui.label(RichText::new(text).size(13.0).color(TEXT()));
-        note(ui, "Adds a small download button to videos and sends browser downloads here.".into(), MUTED());
-        ui.add_space(6.0);
-        if form.browsers.is_empty() {
-            note(ui, "ByteBoost found no Chrome, Edge, Brave, Opera or Vivaldi on this computer.".into(), WARN());
+        let before = form.opened;
+        let keep = self.browser_steps_form(ui, form);
+        if form.opened == before || form.error.is_some() {
+            return keep;
         }
-        for (index, browser) in form.browsers.iter().enumerate() {
-            let installed = self.manager.library.extension_in.contains(browser.name);
-            setting_row(ui, browser.name, |ui| {
-                let label = if installed { "Install again" } else { "Install" };
-                let clicked = if installed { ui.add(button(label)) } else { ui.add(primary(label, form.folder.is_some())) };
-                if clicked.on_hover_text(format!("{label} in {}", browser.name)).clicked() && form.folder.is_some() {
-                    ui.ctx().copy_text(browser.page.to_owned());
-                    form.picked = Some((index, crate::model::now_ms()));
-                    form.folder_copied = false;
-                    form.error = browser.open().err().map(|error| format!("Could not open {}: {error}", browser.name));
-                }
-                if installed {
-                    ui.add_space(6.0);
-                    ui.label(RichText::new("Installed").size(12.5).color(GOOD()));
-                    let (spot, _) = ui.allocate_exact_size(vec2(8.0, 16.0), Sense::hover());
-                    ui.painter().circle_filled(spot.center(), 3.5, GOOD());
-                }
-            });
-        }
-        if form.folder.is_none() {
-            note(ui, "The extension folder is missing. Install ByteBoost again with its setup file.".into(), BAD());
-        }
+        let form = std::mem::replace(form, BrowserDialog { browsers: Vec::new(), picked: 0, opened: None, folder: None, copied: None, error: None });
+        self.browser_steps = Some(BrowserSteps { form, height: 420.0, place: None });
+        false
+    }
 
-        if let (Some((index, since)), Some(folder)) = (form.picked, &form.folder) {
-            let browser = &form.browsers[index];
-            let connected = crate::bridge::browsers().get(browser.name).is_some_and(|seen| *seen >= since);
-            ui.add_space(8.0);
-            ui.separator();
-            ui.add_space(6.0);
-            if connected {
-                step(ui, &format!("Done! ByteBoost is ready in {}.", browser.name));
-            } else {
-                note(ui, format!("{} is open. For safety, it wants you to make the last clicks yourself:", browser.name), MUTED());
-                ui.add_space(6.0);
-                step(ui, &format!("1. Click the address bar, press {PASTE}, then Enter"));
-                note(ui, format!("Already copied for you: {}", browser.page), GOOD());
-                ui.add_space(8.0);
-                step(ui, "2. Turn on \"Developer mode\" on that page");
-                ui.add_space(8.0);
-                step(ui, "3. Click \"Load unpacked\" and choose the ByteBoost folder");
-                ui.horizontal(|ui| {
-                    if ui.add(button("Copy folder address")).clicked() {
-                        ui.ctx().copy_text(folder.display().to_string());
-                        form.folder_copied = true;
-                    }
-                    if ui.add(button("Show folder")).clicked() {
-                        form.error = open_path(folder).err().map(|error| format!("Could not open the folder: {error}"));
-                    }
-                });
-                note(ui, if form.folder_copied { format!("Copied. {FOLDER_HINT}") } else { "Click \"Copy folder address\" first, then paste it in the folder window.".into() }, if form.folder_copied { GOOD() } else { DIM() });
-                ui.add_space(8.0);
-                if self.bridge.is_none() && self.bridge_tried {
-                    note(ui, "The browser link is busy. Close any other copy of ByteBoost, then open it again.".into(), BAD());
-                } else {
-                    note(ui, format!("Waiting for {}… This changes to Installed by itself.", browser.name), MUTED());
-                }
-            }
+    /// Every step of adding the extension to the chosen browser. Browsers let only the user do
+    /// it, so this lists the clicks and has ready what to paste.
+    fn browser_steps_form(&mut self, ui: &mut egui::Ui, form: &mut BrowserDialog) -> bool {
+        let done = |ui: &mut egui::Ui| footer(ui, |ui| !ui.add(primary("Done", true)).clicked());
+        let Some(folder) = form.folder.clone() else {
+            ui.label(RichText::new("The extension folder is missing. Install ByteBoost again with its setup file.").size(12.5).color(BAD()));
+            return done(ui);
+        };
+        if form.browsers.is_empty() {
+            ui.label(RichText::new("ByteBoost found no Chrome, Edge, Brave, Opera or Vivaldi on this computer.").size(12.5).color(WARN()));
+            return done(ui);
         }
+        note(ui, "Adds a small download button to videos and sends browser downloads here.");
+        ui.add_space(6.0);
+        let names: Vec<&str> = form.browsers.iter().map(|browser| browser.name).collect();
+        let picked = segmented(ui, &names, form.picked);
+        if picked != form.picked {
+            (form.picked, form.opened, form.copied, form.error) = (picked, None, None, None);
+        }
+        let browser = &form.browsers[form.picked];
+        let name = browser.name;
+        ui.add_space(6.0);
+        let added_now = form.opened.is_some_and(|since| crate::bridge::browsers().get(name).is_some_and(|seen| *seen >= since));
+        if added_now {
+            status_line(ui, GOOD(), &format!("Done! ByteBoost is ready in {name}."));
+        } else if self.bridge.is_none() && self.bridge_tried {
+            status_line(ui, BAD(), "The browser link is busy. Close any other copy of ByteBoost, then open it again.");
+        } else if self.manager.library.extension_in.contains(name) {
+            status_line(ui, GOOD(), &format!("Already added to {name}. If you removed it, do these steps again."));
+        } else if form.opened.is_some() {
+            status_line(ui, WARN(), &format!("Waiting for {name}. This turns green by itself."));
+        } else {
+            status_line(ui, DIM(), &format!("Not in {name} yet. It takes 5 short steps, once:"));
+        }
+        ui.add_space(8.0);
+
+        let step = |ui: &mut egui::Ui, number: u8, text: &str, detail: &str, action: Option<(&str, bool)>| {
+            ui.horizontal(|ui| {
+                ui.set_min_height(if detail.is_empty() { 34.0 } else { 44.0 });
+                let (spot, _) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::hover());
+                ui.painter().circle_filled(spot.center(), 11.0, HIGHEST());
+                ui.painter().text(spot.center(), Align2::CENTER_CENTER, number.to_string(), title_font(11.5), TEXT());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let clicked = action.is_some_and(|(label, main)| ui.add(if main { primary(label, true) } else { button(label) }).clicked());
+                    // The text is centred beside the number by hand: a nested layout starts at the top.
+                    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), if detail.is_empty() { 20.0 } else { 38.0 }), Sense::hover());
+                    paint_text(ui, area.left(), area.top() + 10.0, text, 13.0, TEXT(), area.right());
+                    if !detail.is_empty() {
+                        paint_text_font(ui, area.left(), area.top() + 28.0, detail, mono(11.0), MUTED(), area.right());
+                        response.on_hover_text(detail);
+                    }
+                    clicked
+                })
+                .inner
+            })
+            .inner
+        };
+        let copy_label = |what: Copied, copied: Option<Copied>| if copied == Some(what) { "Copied" } else { "Copy" };
+        if step(ui, 1, &format!("Open {name}"), "", Some((&format!("Open {name}"), form.opened.is_none()))) {
+            form.error = browser.open().err().map(|error| format!("Could not open {name}: {error}"));
+            form.opened = Some(crate::model::now_ms());
+            ui.ctx().copy_text(browser.page.to_owned());
+            form.copied = Some(Copied::Page);
+        }
+        if step(ui, 2, "Paste this in its address bar and press Enter", browser.page, Some((copy_label(Copied::Page, form.copied), false))) {
+            ui.ctx().copy_text(browser.page.to_owned());
+            form.copied = Some(Copied::Page);
+        }
+        step(ui, 3, &format!("Turn on \"Developer mode\" ({})", if name == "Edge" { "on the left" } else { "top right" }), "", None);
+        step(ui, 4, "Click \"Load unpacked\"", "", None);
+        let folder = folder.display().to_string();
+        if step(ui, 5, "Choose this folder", &folder, Some((copy_label(Copied::Folder, form.copied), false))) {
+            ui.ctx().copy_text(folder);
+            form.copied = Some(Copied::Folder);
+        }
+        note(ui, &format!("For step 5, click Copy first. {FOLDER_HINT}"));
         error_message(ui, &form.error);
         ui.ctx().request_repaint_after(Duration::from_millis(500));
-        footer(ui, |ui| !ui.add(primary("Done", true)).clicked())
+        done(ui)
     }
 
     fn queue_form(&mut self, ui: &mut egui::Ui, name: &mut String, error: &mut Option<String>) -> bool {
@@ -4683,7 +4769,6 @@ fn video_tools_status(tools: &crate::video::Tools) -> (Color32, String) {
     }
 }
 
-const PASTE: &str = if cfg!(target_os = "macos") { "Cmd+V" } else { "Ctrl+V" };
 /// How to use a pasted folder address in the system's folder window.
 const FOLDER_HINT: &str = if cfg!(target_os = "macos") {
     "In the folder window, press Cmd+Shift+G, paste it, press Enter, then click Select."
@@ -4777,15 +4862,14 @@ mod tests {
 
     #[test]
     fn the_browser_dialog_keeps_its_height_and_fits() {
-        for picking in [false, true] {
+        for opened in [None, Some(i64::MAX)] {
             let mut form = BrowserDialog::new();
             form.folder = Some("extension".into());
-            form.picked = (picking && !form.browsers.is_empty()).then_some((0, i64::MAX));
-            form.folder_copied = picking;
+            form.opened = opened;
             let heights = dialog_heights(Dialog::Browser(form), 12);
-            println!("browser dialog, picking {picking}: {}px", heights[11]);
+            println!("browser dialog, opened {opened:?}: {}px", heights[11]);
             assert_eq!(heights[10], heights[11], "the dialog keeps growing");
-            assert!(heights[11] > 80.0 && heights[11] < 600.0, "the dialog is {}px tall", heights[11]);
+            assert!(heights[11] > 80.0 && heights[11] < 480.0, "the dialog is {}px tall", heights[11]);
         }
     }
 
@@ -5108,7 +5192,8 @@ mod tests {
                     form.folder = Some(r"C:\Users\You\AppData\Local\Programs\ByteBoost\extension".into());
                     desktop.manager.library.extension_in.insert("Brave".into());
                     if theme == "light" {
-                        form.picked = (!form.browsers.is_empty()).then_some((0, i64::MAX));
+                        form.opened = Some(i64::MAX);
+                        form.copied = Some(Copied::Page);
                     }
                     Some(Dialog::Browser(form))
                 }
