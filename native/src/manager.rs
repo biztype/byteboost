@@ -4,7 +4,7 @@ use crate::model::{
 };
 use crate::transfer::{self, Network, Progress, RateLimit, TransferError};
 use chrono::{Datelike, Local, Timelike};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{atomic::Ordering::Relaxed, mpsc, Arc};
@@ -36,6 +36,8 @@ pub struct Manager {
     attempts: HashMap<u64, u32>,
     /// When each task waiting for an automatic retry should start again, and its queue.
     retry_at: HashMap<u64, (Instant, Option<u64>)>,
+    /// Tasks resumed together that wait for a free place, in order.
+    waiting: VecDeque<u64>,
     lock: Option<File>,
     /// File names the browser gave for links that are about to be added.
     pub suggested: HashMap<String, String>,
@@ -78,6 +80,7 @@ impl Manager {
             attempts: HashMap::new(),
             suggested: HashMap::new(),
             retry_at: HashMap::new(),
+            waiting: VecDeque::new(),
             lock,
             scans: mpsc::channel(),
             sender,
@@ -374,6 +377,39 @@ impl Manager {
         self.start(id, None);
     }
 
+    /// Resumes several tasks, no more at a time than the settings allow. The rest wait their turn.
+    pub fn resume_many(&mut self, ids: &[u64]) {
+        if let [id] = ids {
+            return self.resume(*id);
+        }
+        if !self.enabled() {
+            return;
+        }
+        for job in &mut self.library.downloads {
+            if ids.contains(&job.id) && matches!(job.state, State::Queued | State::Paused | State::Failed) && !self.waiting.contains(&job.id) {
+                job.state = State::Queued;
+                job.note.clear();
+                self.attempts.remove(&job.id);
+                self.retry_at.remove(&job.id);
+                self.waiting.push_back(job.id);
+            }
+        }
+        self.start_waiting();
+        self.save();
+    }
+
+    /// True while a task resumed together with others waits for a free place.
+    pub fn is_waiting(&self, id: u64) -> bool {
+        self.waiting.contains(&id)
+    }
+
+    fn start_waiting(&mut self) {
+        while self.running.len() < self.library.settings.simultaneous.clamp(1, 12) {
+            let Some(id) = self.waiting.pop_front() else { break };
+            self.start(id, None);
+        }
+    }
+
     /// True while a failed task waits for an automatic retry.
     pub fn retrying(&self, id: u64) -> bool {
         self.retry_at.contains_key(&id)
@@ -419,6 +455,7 @@ impl Manager {
     }
 
     pub fn pause(&mut self, id: u64, requeue: bool) {
+        self.waiting.retain(|waiting| *waiting != id);
         if self.retry_at.remove(&id).is_some() {
             if let Some(job) = self.library.downloads.iter_mut().find(|job| job.id == id) {
                 job.note = "Automatic retry cancelled.".into();
@@ -452,6 +489,7 @@ impl Manager {
     pub fn pause_all(&mut self) {
         self.active_queues.clear();
         self.retry_at.clear();
+        self.waiting.clear();
         for id in self.running.keys().copied().collect::<Vec<_>>() {
             self.pause(id, false);
         }
@@ -543,6 +581,7 @@ impl Manager {
             .find(|job| job.id == id)
             .and_then(|job| job.saved_file.clone());
         self.library.downloads.retain(|job| job.id != id);
+        self.waiting.retain(|waiting| *waiting != id);
         self.attempts.remove(&id);
         self.retry_at.remove(&id);
         self.discard_parts(id);
@@ -575,6 +614,7 @@ impl Manager {
             self.start(id, queue);
         }
         self.poll_schedule();
+        self.start_waiting();
         if !self.active_queues.is_empty() {
             let mut waiting: Vec<&Download> = self
                 .library
@@ -933,6 +973,28 @@ mod tests {
             .map(|job| (job.id, job.queue))
             .collect();
         assert_eq!(jobs, [(2, other), (1, other), (3, other)]);
+    }
+
+    #[test]
+    fn tasks_resumed_together_take_turns() {
+        let storage = tempfile::tempdir().unwrap();
+        let mut manager = Manager::new(Some(storage.path().to_path_buf()));
+        // A server that accepts connections but never answers keeps the tasks running.
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let link = |n| format!("http://{}/{n}.bin", server.local_addr().unwrap());
+        let links: Vec<_> = (1..=5).map(link).collect();
+        manager.add(&links.join("\n"), storage.path(), false, 0, TaskOptions::default(), "").unwrap();
+        manager.library.settings.simultaneous = 2;
+        manager.resume_many(&[1, 2, 3, 4, 5]);
+        let running = |manager: &Manager| (1..=5).filter(|id| manager.is_running(*id)).collect::<Vec<_>>();
+        assert_eq!(running(&manager), [1, 2]);
+        manager.pause(3, false);
+        manager.remove(4, false);
+        assert!(!manager.is_waiting(3) && !manager.is_waiting(4) && manager.is_waiting(5));
+        manager.library.settings.simultaneous = 3;
+        manager.tick();
+        assert_eq!(running(&manager), [1, 2, 5]);
+        manager.pause_all();
     }
 
     #[test]

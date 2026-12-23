@@ -9,8 +9,8 @@ In Finder, right-click the installed app and choose Show Package Contents
 to find it. Choose the folder that contains manifest.json, not a ZIP file.
 
 Chromium-based browsers
-  Easiest: open ByteBoost and click "Add to browser" on the left, then
-  Install next to your browser. It gives you what to paste. Or do it by hand:
+  Easiest: open ByteBoost and click "Add to browser" on the left. It lists
+  the steps for your browser and has ready what to paste. Or do it by hand:
   1. Open the browser menu and go to Extensions > Manage extensions.
   2. Turn on Developer mode on the extensions page.
   3. Choose Load unpacked and select the folder that contains manifest.json.
@@ -29,16 +29,19 @@ For downloads that require sign-in, it can send the target site's cookies
 to the local desktop app. Enable it only where you want that access.
 
 Firefox (version 128 or newer)
+  Firefox has its own package, ByteBoost-extension-firefox.zip:
+  https://github.com/biztype/byteboost/releases/latest/download/ByteBoost-extension-firefox.zip
   For a quick try (removed when Firefox restarts):
   1. Open about:debugging#/runtime/this-firefox
-  2. Click "Load Temporary Add-on..." and choose manifest.json in this folder.
+  2. Click "Load Temporary Add-on..." and choose that zip.
   3. Click the ByteBoost toolbar button and press "Allow" once.
   To keep it installed, Firefox needs the add-on signed by Mozilla (free):
-  upload ByteBoost-extension.zip at https://addons.mozilla.org/developers/
+  upload the zip at https://addons.mozilla.org/developers/
   as "On your own" (unlisted), then install the signed .xpi it gives back.
 
 Safari
   Not supported: Apple requires a Mac with Xcode to package Safari extensions.
 
-Updating: after a new version of ByteBoost, reload the extension on the
-extensions page (or load it again in Firefox).
+Updating: when ByteBoost is updated, the extension notices and loads its new
+version by itself soon after, as you browse. (On macOS and in Firefox, reload
+or load the new one yourself.)

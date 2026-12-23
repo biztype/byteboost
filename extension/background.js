@@ -1,6 +1,7 @@
 // Catches browser downloads and right-click requests and sends them to Parcel.
 import { forget, mediaFor, mediaFrom, remember, saveName } from './media.js';
 import { extensionOf, loadSettings, ping, sendToParcel } from './parcel.js';
+import { checkForUpdate, refreshOpenPages } from './update.js';
 
 const MENU = {
   link: 'parcel-link',
@@ -9,7 +10,8 @@ const MENU = {
   show: 'byteboost-show',
 };
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === 'update') refreshOpenPages();
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: MENU.link, title: 'Download with ByteBoost', contexts: ['link'] });
     chrome.contextMenus.create({ id: MENU.media, title: 'Download this with ByteBoost', contexts: ['video', 'audio', 'image'] });
@@ -22,6 +24,7 @@ chrome.runtime.onInstalled.addListener(() => {
 chrome.runtime.onStartup.addListener(refreshBadge);
 // Say hello whenever this worker starts, so the app can show "Installed" for this browser.
 ping();
+checkForUpdate();
 chrome.storage.onChanged.addListener(refreshBadge);
 
 async function refreshBadge() {
@@ -109,6 +112,7 @@ chrome.webRequest.onHeadersReceived.addListener(
 // A new page in the tab starts with a clean list.
 chrome.tabs.onUpdated.addListener((tabId, change) => {
   if (change.status === 'loading' && change.url) forget(tabId);
+  checkForUpdate();
 });
 chrome.tabs.onRemoved.addListener((tabId) => forget(tabId));
 

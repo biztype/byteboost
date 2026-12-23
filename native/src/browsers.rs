@@ -2,7 +2,7 @@
 //!
 //! Browsers do not let another program add an extension, and they ignore their extensions
 //! page when it is passed on the command line (Chrome, Edge and Brave open a new tab
-//! instead). So the app opens the browser and gives the user the address to paste.
+//! instead). So the app opens the browser and lists the steps, with what to paste.
 
 use std::path::{Path, PathBuf};
 

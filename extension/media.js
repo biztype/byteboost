@@ -71,7 +71,9 @@ function nameFrom(url, headers) {
 export function saveName(item, title) {
   // A stream's own name is its playlist ("master.m3u8"); the page title says what it is.
   if (item.type !== 'stream' && /\.[a-z0-9]{2,5}$/i.test(item.name)) return item.name;
-  const extension = EXTENSIONS[item.type] || (item.type.startsWith('audio/') ? 'mp3' : 'mp4');
+  // Small files are not looked at beforehand, so only the link tells their type.
+  const linked = item.type === 'stream' ? '' : MEDIA_FILE.exec((item.url || '').split(/[?#]/)[0])?.[1].toLowerCase();
+  const extension = EXTENSIONS[item.type] || linked || (item.type.startsWith('audio/') ? 'mp3' : 'mp4');
   const base = (title || item.name || 'video').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
   return `${base || 'video'}.${extension}`;
 }
