@@ -10,12 +10,12 @@
 
 ## Use it
 
-- [Latest release](https://github.com/biztype/download-manager/releases/latest): installers for every system
-- [README](https://github.com/biztype/download-manager/blob/main/README.md): features, downloads, questions and answers
-- [Browser extension setup](https://github.com/biztype/download-manager/blob/main/extension/INSTALL.txt): steps for each browser
+- [Latest release](https://github.com/biztype/byteboost/releases/latest): installers for every system
+- [README](https://github.com/biztype/byteboost/blob/main/README.md): features, downloads, questions and answers
+- [Browser extension setup](https://github.com/biztype/byteboost/blob/main/extension/INSTALL.txt): steps for each browser
 
 ## Develop it
 
-- [Project context](https://github.com/biztype/download-manager/blob/main/PROJECT_CONTEXT.md): architecture, build, tests and release steps
-- [Contributing](https://github.com/biztype/download-manager/blob/main/.github/CONTRIBUTING.md): setup and ideas to start with
-- [Issues](https://github.com/biztype/download-manager/issues): bugs and feature requests
+- [Project context](https://github.com/biztype/byteboost/blob/main/PROJECT_CONTEXT.md): architecture, build, tests and release steps
+- [Contributing](https://github.com/biztype/byteboost/blob/main/.github/CONTRIBUTING.md): setup and ideas to start with
+- [Issues](https://github.com/biztype/byteboost/issues): bugs and feature requests

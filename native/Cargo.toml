@@ -4,7 +4,7 @@ version = "1.0.2"
 edition = "2021"
 description = "ByteBoost: a free, open-source download manager for Windows, Linux and macOS"
 license = "MIT"
-repository = "https://github.com/biztype/download-manager"
+repository = "https://github.com/biztype/byteboost"
 keywords = ["download-manager", "downloader", "torrent", "yt-dlp", "egui"]
 publish = false
 
