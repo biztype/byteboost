@@ -20,6 +20,7 @@ Notable changes in each ByteBoost version. Downloads are on the
 
 - Settings has a side menu, and every setting opens on the page itself instead of in a small window.
   Changes save themselves.
+- The empty Downloads page says how to begin and has buttons for it, instead of a pattern of squares.
 - "Add to browser" lists every step, and keeps them in a small window above the browser. Its Install
   button only opened the browser, which then covered the steps. (Browsers let only you add an extension.)
 
