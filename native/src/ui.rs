@@ -3267,7 +3267,7 @@ impl Desktop {
                             let _ = open_path(&folder);
                         }
                         ui.label(
-                            RichText::new("To add it, use \"Add to browser\" in the sidebar. For Firefox, follow INSTALL.txt in this folder.")
+                            RichText::new("To add it, use \"Add to browser\" in the sidebar. For Firefox, see INSTALL.txt in this folder.")
                                 .size(11.5)
                                 .color(DIM()),
                         );

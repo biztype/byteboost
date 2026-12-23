@@ -19,6 +19,22 @@ function zipFolder(folder, zip) {
   if (packed.status !== 0) console.warn(`Could not create ${path.basename(zip)}`);
 }
 
+/** The extension for Firefox, which starts background.js from "scripts". Chrome shows a warning
+ *  about that key, so only this package has it. */
+function zipForFirefox(extension, zip) {
+  const folder = mkdtempSync(path.join(path.dirname(zip), '.firefox-'));
+  try {
+    cpSync(extension, folder, { recursive: true });
+    const file = path.join(folder, 'manifest.json');
+    const manifest = JSON.parse(readFileSync(file, 'utf8'));
+    manifest.background = { scripts: [manifest.background.service_worker], type: manifest.background.type };
+    writeFileSync(file, JSON.stringify(manifest, null, 2) + '\n');
+    zipFolder(folder, zip);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 /** Build/release: what to upload for a release (GitHub release assets for auto-update). */
 function makeRelease(output) {
   const version = /^version = "([^"]+)"/m.exec(readFileSync(path.join(__dirname, 'native', 'Cargo.toml'), 'utf8'))[1];
@@ -33,6 +49,7 @@ function makeRelease(output) {
     [`ByteBoost-${version}-windows-x64.zip`, () => zipFolder(bundle, path.join(release, `ByteBoost-${version}-windows-x64.zip`))],
     ['ByteBoost.exe', () => copyFileSync(path.join(output, 'ByteBoost.exe'), path.join(release, 'ByteBoost.exe'))],
     [`ByteBoost-extension-${version}.zip`, () => copyFileSync(path.join(output, 'ByteBoost-extension.zip'), path.join(release, `ByteBoost-extension-${version}.zip`))],
+    [`ByteBoost-extension-firefox-${version}.zip`, () => zipForFirefox(path.join(output, 'extension'), path.join(release, `ByteBoost-extension-firefox-${version}.zip`))],
   ];
   const sums = [];
   for (const [name, make] of files) {
@@ -94,7 +111,7 @@ if (build.status === 0 && process.platform === 'win32') {
   }
   // Ship the browser extension beside the app so Settings can point people to it.
   cpSync(path.join(__dirname, 'extension'), path.join(output, 'extension'), { recursive: true, force: true });
-  // A zip of the same folder, for the Chrome Web Store, Edge Add-ons or Firefox signing.
+  // A zip of the same folder, for the Chrome Web Store or Edge Add-ons.
   zipFolder(path.join(output, 'extension'), path.join(output, 'ByteBoost-extension.zip'));
   makeRelease(output);
 }

@@ -16,7 +16,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 | Version | 1.0.5 (`native/Cargo.toml`) |
 | Language | Rust (2021 edition), single native executable, no runtime needed |
 | UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
-| Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |
+| Extension | Plain JavaScript, Manifest V3, one folder; `build.cjs` makes the Firefox package from it |
 | Data folder | Windows `%LOCALAPPDATA%\ByteBoost`, Linux `~/.local/share/ByteBoost`, macOS `~/Library/Application Support/ByteBoost` |
 | Earlier names | "Parcel Downloads", then "Grabbit IDM". Old data folders are migrated automatically; the Cargo package and some internal names still say `parcel` (see section 9). |
 
