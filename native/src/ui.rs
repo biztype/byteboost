@@ -380,6 +380,16 @@ enum Dialog {
     About,
 }
 
+struct BrowserForm {
+    form: AddDialog,
+    /// The window follows the form's height.
+    height: f32,
+    place: Option<Pos2>,
+    icon: Option<Arc<egui::IconData>>,
+    /// Bring the window to the front in the next frame.
+    raise: bool,
+}
+
 pub struct Desktop {
     manager: Manager,
     page: Page,
@@ -403,6 +413,8 @@ pub struct Desktop {
     styled_light: bool,
     queue: u64,
     dialog: Option<Dialog>,
+    /// New Task for a download caught in the browser, in a small window of its own.
+    browser_form: Option<BrowserForm>,
     history: Vec<f32>,
     sampled: Instant,
     /// Saved connection ranges of stopped tasks, re-read from disk at most once a second.
@@ -421,6 +433,8 @@ pub struct Desktop {
     /// Downloads handed over by the browser extension; `None` when the link could not start.
     bridge: Option<std::sync::mpsc::Receiver<crate::bridge::Handoff>>,
     bridge_tried: bool,
+    /// The next close really quits instead of putting the window away.
+    quitting: bool,
     /// yt-dlp and ffmpeg locations, looked up again every few seconds.
     tools: Option<(Instant, crate::video::Tools)>,
 }
@@ -460,6 +474,8 @@ impl Desktop {
             updates: UpdateState::default(),
             bridge: None,
             bridge_tried: false,
+            quitting: false,
+            browser_form: None,
             tools: None,
         }
     }
@@ -516,7 +532,7 @@ impl Desktop {
                 Ok(Ok(helper)) => {
                     // Swap in the new version once ByteBoost has closed.
                     match crate::update::launch(&helper) {
-                        Ok(()) => context.send_viewport_cmd(egui::ViewportCommand::Close),
+                        Ok(()) => self.quit(context),
                         Err(error) => self.updates.install_error = Some(format!("Couldn't start the update: {error}")),
                     }
                     self.updates.installing = None;
@@ -665,10 +681,75 @@ impl Desktop {
         }
     }
 
+    /// Lets the browser extension start this ByteBoost when it is closed.
+    pub fn register_with_browsers(&self) {
+        if let Some(folder) = extension_folder() {
+            crate::wake::register(&folder);
+        }
+    }
+
     /// Connects the browser extension's local link (see `bridge.rs`).
     pub fn attach_bridge(&mut self, bridge: Option<std::sync::mpsc::Receiver<crate::bridge::Handoff>>) {
         self.bridge = bridge;
         self.bridge_tried = true;
+    }
+
+    fn quit(&mut self, context: &egui::Context) {
+        self.quitting = true;
+        context.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// Shows the window in front, also when it was put away by the clock.
+    fn come_forward(context: &egui::Context) {
+        crate::notify::set_hidden(false);
+        context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+        context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+        context.send_viewport_cmd(egui::ViewportCommand::Focus);
+    }
+
+    fn hide(context: &egui::Context) {
+        context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        crate::notify::set_hidden(true);
+    }
+
+    /// After a start from the browser, whose window is off the screen: hides it and gives it a
+    /// normal place for later.
+    pub fn put_away(&mut self, context: &egui::Context) {
+        if crate::notify::in_tray() {
+            Self::hide(context);
+        } else {
+            context.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+        }
+        let (monitor, size) = context.input(|input| (input.viewport().monitor_size, input.screen_rect().size()));
+        let place = monitor.map_or(Pos2::new(80.0, 80.0), |monitor| ((monitor - size) / 2.0).max(egui::Vec2::ZERO).to_pos2());
+        context.send_viewport_cmd(egui::ViewportCommand::OuterPosition(place));
+    }
+
+    /// Closing the window keeps ByteBoost running behind its tray icon, so downloads and the
+    /// browser button go on. Quit is in the icon's menu.
+    fn follow_tray(&mut self, context: &egui::Context) {
+        match crate::notify::take_choice() {
+            Some(crate::notify::Choice::Open) => Self::come_forward(context),
+            Some(crate::notify::Choice::Quit) => self.quit(context),
+            None => {}
+        }
+        let stay = self.manager.library.settings.close_to_tray && crate::notify::in_tray() && !self.quitting;
+        if !stay || !context.input(|input| input.viewport().close_requested()) {
+            return;
+        }
+        context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        Self::hide(context);
+        if !std::mem::replace(&mut self.manager.library.settings.tray_explained, true) {
+            if let Some(notifier) = &self.notifier {
+                notifier.show(crate::notify::Notice {
+                    title: format!("{} is still running", crate::model::APP_NAME),
+                    body: "Downloads and the browser button keep working. To quit, right-click this icon by the clock.".into(),
+                    error: false,
+                    sound: false,
+                });
+            }
+        }
+        self.manager.save();
     }
 
     fn take_handoffs(&mut self, context: &egui::Context) {
@@ -682,24 +763,41 @@ impl Desktop {
             None => return,
         };
         for handoff in handoffs {
-            self.receive(handoff);
-            // Come forward like IDM's download window does.
-            context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            if self.receive(handoff, context) {
+                Self::come_forward(context);
+            }
         }
     }
 
     /// A download caught in the browser: show it in New Task, or start it straight away.
-    fn receive(&mut self, handoff: crate::bridge::Handoff) {
+    /// True when the main window has something to show for it.
+    fn receive(&mut self, handoff: crate::bridge::Handoff, context: &egui::Context) -> bool {
         if !self.manager.enabled() {
-            return;
+            return true;
+        }
+        if self.dialog.is_none() && self.browser_form.is_none() {
+            self.manager.suggested.clear(); // left over from a cancelled New Task
+        }
+        for (link, name) in &handoff.names {
+            if let Ok(url) = url::Url::parse(link) {
+                self.manager.suggested.insert(url.into(), name.clone());
+            }
         }
         let links = handoff.urls.join("\n");
         let rename = if handoff.urls.len() == 1 { handoff.filename.clone() } else { String::new() };
         // Signed-in downloads and stream addresses are often tied to the browser that got them.
         let stream = handoff.urls.iter().any(|link| crate::video::site(link) == Some("Stream"));
         let user_agent = if handoff.cookies.is_empty() && !stream { String::new() } else { handoff.user_agent.clone() };
-        if let Some(Dialog::Add(form)) = &mut self.dialog {
+        let in_main = self.browser_form.is_none();
+        let open = match (&mut self.browser_form, &mut self.dialog) {
+            (Some(small), _) => {
+                small.raise = true;
+                Some(&mut small.form)
+            }
+            (None, Some(Dialog::Add(form))) => Some(form),
+            _ => None,
+        };
+        if let Some(form) = open {
             for link in &handoff.urls {
                 if !form.links.lines().any(|line| line.trim() == link) {
                     if !form.links.trim().is_empty() {
@@ -717,11 +815,11 @@ impl Desktop {
             if form.quality.is_empty() {
                 form.quality = handoff.quality.clone();
             }
-            return;
+            return in_main;
         }
         let folder = self.manager.library.settings.folder.clone();
         let duplicates: Vec<u64> = handoff.urls.iter().flat_map(|link| self.manager.existing(link)).collect();
-        if (!self.manager.library.settings.browser_dialog || self.dialog.is_some()) && duplicates.is_empty() {
+        if !self.manager.library.settings.browser_dialog && duplicates.is_empty() {
             let options = TaskOptions {
                 referer: handoff.referrer.clone(),
                 cookie: handoff.cookies.clone(),
@@ -732,13 +830,10 @@ impl Desktop {
             if self.manager.add(&links, &folder, true, self.queue, options, &rename).is_ok() {
                 self.page = Page::Downloads;
                 self.filter = Filter::All;
-                return;
-            }
-            if self.dialog.is_some() {
-                return;
+                return false;
             }
         }
-        self.dialog = Some(Dialog::Add(AddDialog {
+        let form = AddDialog {
             links,
             folder: folder.display().to_string(),
             error: None,
@@ -758,7 +853,54 @@ impl Desktop {
             mirrors: String::new(),
             limit_kib: 0,
             priority: 0,
-        }));
+        };
+        let height = 400.0;
+        let place = context.input(|input| input.viewport().monitor_size).map(|monitor| ((monitor - vec2(DIALOG_W, height)) / 2.0).to_pos2());
+        self.browser_form = Some(BrowserForm { form, height, place, icon: crate::window_icon().map(Arc::new), raise: true });
+        false
+    }
+
+    /// New Task for the browser, on its own: the main window stays as it was.
+    fn show_browser_form(&mut self, context: &egui::Context) {
+        let Some(mut small) = self.browser_form.take() else {
+            crate::notify::set_busy(false);
+            return;
+        };
+        crate::notify::set_busy(true);
+        let mut builder = egui::ViewportBuilder::default()
+            .with_title(format!("New Task - {}", crate::model::APP_NAME))
+            .with_inner_size([DIALOG_W, small.height])
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_active(true);
+        if let Some(place) = small.place {
+            builder = builder.with_position(place);
+        }
+        if let Some(icon) = small.icon.clone() {
+            builder = builder.with_icon(icon);
+        }
+        let open = context.show_viewport_immediate(egui::ViewportId::from_hash_of("browser-form"), builder, |context, _| {
+            if std::mem::take(&mut small.raise) {
+                context.send_viewport_cmd(egui::ViewportCommand::Focus);
+            }
+            let open = egui::CentralPanel::default()
+                .frame(Frame::new().fill(DIALOG()))
+                .show(context, |ui| {
+                    let strip = Rect::from_min_size(ui.max_rect().min, vec2(DIALOG_W, 36.0));
+                    drag_strip(ui, strip, "form-drag");
+                    let shown = ui.scope(|ui| dialog_frame(ui, "New Task", |ui| self.add_form(ui, &mut small.form)));
+                    small.height = shown.response.rect.height().ceil().max(120.0);
+                    shown.inner
+                })
+                .inner;
+            context
+                .layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("form-border")))
+                .rect_stroke(context.screen_rect(), 0, Stroke::new(1.0_f32, surface(52, 52, 52)), StrokeKind::Inside);
+            open && !context.input(|input| input.viewport().close_requested() || input.key_pressed(egui::Key::Escape))
+        });
+        if open {
+            self.browser_form = Some(small);
+        }
     }
 
     /// Fills the in-memory list with sample rows so screenshots show a populated window.
@@ -843,11 +985,14 @@ impl Desktop {
             self.styled_light = want_light;
         }
         self.manager.tick();
+        self.follow_tray(context);
         self.notify_new_events();
         self.run_remote(context);
         self.poll_updates(context);
         self.take_handoffs(context);
-        context.request_repaint_after(Duration::from_millis(180));
+        // A hidden window can't answer this, and eframe would keep the processor busy waiting for
+        // it. The tray thread wakes it instead; the long wait ends any such earlier waiting.
+        context.request_repaint_after(if crate::notify::hidden() { Duration::from_secs(3600) } else { Duration::from_millis(180) });
         if self.sampled.elapsed() >= Duration::from_secs(1) {
             self.sampled = Instant::now();
             let speed = self.speed() as f32;
@@ -859,6 +1004,11 @@ impl Desktop {
             && self.manager.enabled()
         {
             self.new_download();
+        }
+
+        if crate::notify::hidden() {
+            // Nobody sees the main window; only the browser's form may be open.
+            return self.show_browser_form(context);
         }
 
         // Status bar across the whole window, then the sidebar, then the page.
@@ -905,6 +1055,7 @@ impl Desktop {
         window_chrome(context);
         self.toast(context);
         self.show_dialog(context);
+        self.show_browser_form(context);
     }
 
     fn new_download(&mut self) {
@@ -2311,26 +2462,7 @@ impl Desktop {
             )
             .backdrop_color(Color32::from_black_alpha(90))
             .show(context, |ui| {
-                ui.set_width(484.0);
-                let mut open = true;
-                Frame::new().inner_margin(Margin { left: 10, right: 8, top: 8, bottom: 4 }).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(heading(title, 13.0).color(TEXT()));
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            let (x, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
-                            if response.hovered() {
-                                ui.painter().rect_filled(x, 4, overlay(16));
-                            }
-                            icon(ui.painter(), x.center(), "close", MUTED(), 4.5);
-                            if response.clicked() {
-                                open = false;
-                            }
-                        });
-                    });
-                });
-                let body = Frame::new()
-                    .inner_margin(Margin { left: 12, right: 12, top: 4, bottom: 0 })
-                    .show(ui, |ui| match &mut dialog {
+                dialog_frame(ui, title, |ui| match &mut dialog {
                         Dialog::Add(form) => self.add_form(ui, form),
                         Dialog::Settings(form) => self.settings_form(ui, form),
                         Dialog::Queue(name, error) => self.queue_form(ui, name, error),
@@ -2357,8 +2489,6 @@ impl Desktop {
                             footer(ui, |ui| !ui.add(primary("Close", true)).clicked())
                         }
                     })
-                    .inner;
-                open && body
             });
         if response.inner && !response.should_close() {
             self.dialog = Some(dialog);
@@ -3083,6 +3213,9 @@ impl Desktop {
                     ui.add(egui::TextEdit::singleline(&mut form.folder).desired_width(f32::INFINITY).margin(Margin::same(8)));
                     ui.add_space(8.0);
                     ui.checkbox(&mut value.clipboard, "Fill New Task with a link copied to the clipboard");
+                    if cfg!(windows) {
+                        ui.checkbox(&mut value.close_to_tray, "Keep running by the clock when I close the window");
+                    }
                     ui.checkbox(&mut value.notify, "Show a desktop notification when a download finishes or fails");
                     ui.add_enabled(value.notify, egui::Checkbox::new(&mut value.notify_sound, "Play a sound with it"));
                     ui.add_space(14.0);
@@ -3502,9 +3635,34 @@ const CAPTION_RESERVE: f32 = CAPTION_W * 3.0 + 8.0 + 17.0;
 const RESIZE_EDGE: f32 = 5.0;
 
 /// Empty header space that moves the window when dragged and maximizes it on double-click.
+const DIALOG_W: f32 = 484.0;
+
+/// A dialog's title, close button and body. False once it should close.
+fn dialog_frame(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui) -> bool) -> bool {
+    ui.set_width(DIALOG_W);
+    let mut open = true;
+    Frame::new().inner_margin(Margin { left: 10, right: 8, top: 8, bottom: 4 }).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(heading(title, 13.0).color(TEXT()));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let (x, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
+                if response.hovered() {
+                    ui.painter().rect_filled(x, 4, overlay(16));
+                }
+                icon(ui.painter(), x.center(), "close", MUTED(), 4.5);
+                if response.clicked() {
+                    open = false;
+                }
+            });
+        });
+    });
+    let body = Frame::new().inner_margin(Margin { left: 12, right: 12, top: 4, bottom: 0 }).show(ui, body).inner;
+    open && body
+}
+
 fn drag_strip(ui: &mut egui::Ui, rect: Rect, id: &str) {
     let response = ui.interact(rect, ui.id().with(id), Sense::click_and_drag());
-    if response.double_clicked() {
+    if response.double_clicked() && ui.ctx().viewport_id() == egui::ViewportId::ROOT {
         let maximized = ui.input(|i| i.viewport().maximized.unwrap_or(false));
         ui.ctx().send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
     } else if response.drag_started_by(egui::PointerButton::Primary) {

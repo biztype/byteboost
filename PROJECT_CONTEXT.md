@@ -13,7 +13,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 
 | | |
 |---|---|
-| Version | 1.0.3 (`native/Cargo.toml`) |
+| Version | 1.0.4 (`native/Cargo.toml`) |
 | Language | Rust (2021 edition), single native executable, no runtime needed |
 | UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
 | Extension | Plain JavaScript, Manifest V3, one folder for Chromium browsers and Firefox |
@@ -73,7 +73,8 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 │     ├─ grabber.rs           Site grabber (link extraction and same-host crawl)
 │     ├─ checksum.rs          Hashing (MD5 hand-written, SHA via ring)
 │     ├─ scan.rs              Virus scanning (MpCmdRun / clamdscan / clamscan)
-│     ├─ notify.rs            Notifications (Windows tray balloon, notify-send, osascript)
+│     ├─ wake.rs              Lets the extension start a closed ByteBoost (native messaging, Windows)
+│     ├─ notify.rs            Windows tray icon (open, quit, keeps a closed window working), notifications (tray balloon, notify-send, osascript)
 │     ├─ instance.rs          Single instance + crash reports + error dialogs
 │     └─ update.rs            GitHub release check, self-update, yt-dlp update
 ├─ extension/                 Browser extension (manifest.json, background.js, content.js,
