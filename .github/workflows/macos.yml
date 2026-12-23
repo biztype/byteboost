@@ -1,0 +1,19 @@
+# Runs the tests on a Mac. Separate from CI because GitHub sometimes has no free Mac for hours,
+# which would leave every change marked as failed. Releases also run these tests before a Mac build.
+name: macOS
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'  # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v6
+      - run: rustup update stable
+      - run: cargo test --manifest-path native/Cargo.toml --locked

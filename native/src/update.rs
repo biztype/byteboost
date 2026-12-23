@@ -10,7 +10,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 /// Where ByteBoost is published; used unless Settings names another repository.
-pub const OFFICIAL_REPOSITORY: &str = "biztype/download-manager";
+pub const OFFICIAL_REPOSITORY: &str = "biztype/byteboost";
 
 pub fn repository(setting: &str) -> &str {
     if setting.trim().is_empty() { OFFICIAL_REPOSITORY } else { setting }

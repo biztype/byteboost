@@ -34,9 +34,20 @@ for (const [file, pattern] of VERSIONS) {
 const tag = option('--tag');
 if (tag !== null && tag !== `v${version}`) problems.push(`The tag is ${tag}, but the app is version ${version}.`);
 
+// The project's address. After a rename GitHub forwards old links, but only until the old name is reused.
+const repository = /OFFICIAL_REPOSITORY: &str = "([^"]+)"/.exec(read('native/src/update.rs'))?.[1];
+const home = `https://github.com/${repository}`;
+const owner = `github.com/${repository?.split('/')[0]}/`;
+
 // Documents: files they point to exist, and downloads never depend on one version being published.
-const DOCS = ['README.md', 'llms.txt', 'PROJECT_CONTEXT.md', 'MECHANICS.md', '.github/CONTRIBUTING.md', '.github/SECURITY.md', '.github/ISSUE_TEMPLATE/config.yml',
+const DOCS = ['README.md', 'CHANGELOG.md', '.github/CODE_OF_CONDUCT.md', 'llms.txt', 'PROJECT_CONTEXT.md', 'MECHANICS.md', '.github/CONTRIBUTING.md', '.github/SECURITY.md', '.github/ISSUE_TEMPLATE/config.yml',
   'release/README.txt', 'linux/README.txt', 'macos/README.txt', 'extension/INSTALL.txt', 'installer/ByteBoost.iss'];
+for (const file of [...DOCS, 'package.json', 'native/Cargo.toml']) {
+  for (const [, name] of read(file).matchAll(new RegExp(`${owner.replaceAll('.', '\\.')}([\\w-]+)`, 'g'))) {
+    if (`${owner}${name}` !== `github.com/${repository}`) problems.push(`${file} uses the project name "${name}", but native/src/update.rs says ${repository}.`);
+  }
+}
+if (!read('CHANGELOG.md').includes(`\n## ${version}`)) problems.push(`CHANGELOG.md has no entry for version ${version}.`);
 const workflow = read('.github/workflows/release.yml');
 const links = new Set();
 for (const file of DOCS) {
@@ -66,7 +77,11 @@ async function opens(link) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const reply = await fetch(link, { method: 'HEAD', signal: AbortSignal.timeout(20000) });
-      if (reply.ok) return;
+      if (reply.ok) {
+        const moved = link.startsWith(home) && /^https:\/\/github\.com\/(?!login)/.test(reply.url) && !reply.url.startsWith(home);
+        if (moved) problems.push(`The project moved to ${reply.url}. Update this link: ${link}`);
+        return;
+      }
       last = `status ${reply.status}`;
       // Some sites refuse automated visits; that does not mean the page is gone.
       if ([401, 403, 405, 429].includes(reply.status)) return;
