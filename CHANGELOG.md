@@ -27,6 +27,7 @@ Notable changes in each ByteBoost version. Downloads are on the
   hid its Download button. Each link now takes one row, in a box that scrolls.
 - Instagram's Save stays inside the post even when another extension adds a button to the same row.
 - The Instagram button stays beside Save on opened posts too; it goes below only when there is no room.
+- Small videos from a link such as `clip.webm` keep that file type instead of being named `.mp4`.
 - Chrome no longer shows a "Warnings" label for the extension. Firefox has its own package now.
 
 ## 1.0.4
