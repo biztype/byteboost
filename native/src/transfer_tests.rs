@@ -10,6 +10,8 @@ struct ServerState {
     range_starts: Vec<u64>,
     /// Every request header seen, lower-cased name first.
     headers: Vec<(String, String)>,
+    /// The Content-Disposition header to answer with.
+    disposition: Option<String>,
 }
 
 struct Fixture {
@@ -103,16 +105,17 @@ fn serve(mut socket: TcpStream, state: &Mutex<ServerState>, ranged: bool) -> io:
         }
     }
     let version = state.lock().unwrap().version;
+    let named = state.lock().unwrap().disposition.as_ref().map_or(String::new(), |value| format!("Content-Disposition: {value}\r\n"));
     let etag = format!("\"file-{version}\"");
     let data = content(version);
     if let Some((start, end)) =
         range.filter(|_| ranged && condition.as_ref().is_none_or(|value| *value == etag))
     {
         state.lock().unwrap().range_starts.push(start as u64);
-        write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{SIZE}\r\nContent-Length: {}\r\nETag: {etag}\r\nConnection: close\r\n\r\n", end - start + 1)?;
+        write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{SIZE}\r\nContent-Length: {}\r\nETag: {etag}\r\n{named}Connection: close\r\n\r\n", end - start + 1)?;
         socket.write_all(&data[start..=end])?;
     } else {
-        write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {SIZE}\r\nAccept-Ranges: none\r\nConnection: close\r\n\r\n")?;
+        write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {SIZE}\r\nAccept-Ranges: none\r\n{named}Connection: close\r\n\r\n")?;
         socket.write_all(&data)?;
     }
     Ok(())
@@ -157,6 +160,75 @@ fn sends_task_headers_and_counts_only_network_bytes() {
     assert!(sent("referer", "https://example.com/page"));
     assert!(sent("cookie", "session=abc"));
     assert!(sent("x-token", "42"));
+}
+
+/// Downloads `path` from a server that calls the file `Real_App-1.0.exe`, and returns the saved name.
+fn saved_name(path: &str, job_name: &str, ranged: bool) -> (String, Option<String>) {
+    let root = tempfile::tempdir().unwrap();
+    let fixture = Fixture::new(ranged);
+    fixture.state.lock().unwrap().disposition = Some("attachment; filename=Real_App-1.0.exe".into());
+    let mut job = fixture_job(root.path(), &fixture);
+    job.url = job.url.replace("/file.bin", path);
+    job.name = job_name.into();
+    let progress = Arc::new(Progress::new());
+    let saved = run(&job, root.path(), 2, progress.clone(), Arc::new(RateLimit::new(0)), Arc::new(RateLimit::new(0)), &Network::default()).unwrap();
+    assert_eq!(fs::read(&saved).unwrap(), content(0));
+    let shown = progress.name.lock().unwrap().clone();
+    (saved.file_name().unwrap().to_str().unwrap().to_owned(), shown)
+}
+
+/// GitHub sends downloads on to an address that ends in a code, and names the file in a header.
+#[test]
+fn a_name_from_the_server_replaces_one_guessed_from_the_link() {
+    let code = "8f31156f-11b4-4b13-9de1-faa981a13bb8";
+    for ranged in [true, false] {
+        let (saved, shown) = saved_name(&format!("/asset/{code}?sig=a%2Fb"), code, ranged);
+        assert_eq!(saved, "Real_App-1.0.exe");
+        assert_eq!(shown.as_deref(), Some("Real_App-1.0.exe"), "the list shows it during the download");
+        assert_eq!(saved_name("/", "download", ranged).0, "Real_App-1.0.exe");
+    }
+}
+
+/// The browser extension hands over the address GitHub sends the browser on to.
+#[test]
+#[ignore = "needs the network"]
+fn a_real_github_download_gets_its_real_name() {
+    let link = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
+    let address = ureq::get(link).call().unwrap().get_url().to_owned();
+    let guess = crate::model::file_name(&url::Url::parse(&address).unwrap());
+    assert_ne!(guess, "SHA2-256SUMS", "GitHub no longer hides the name: this test is not needed");
+    let root = tempfile::tempdir().unwrap();
+    let mut job = fixture_job(root.path(), &Fixture::new(true));
+    (job.url, job.name) = (address, guess.clone());
+    let saved = run(&job, root.path(), 4, Arc::new(Progress::new()), Arc::new(RateLimit::new(0)), Arc::new(RateLimit::new(0)), &Network::default()).unwrap();
+    println!("{guess} was saved as {}", saved.display());
+    assert_eq!(saved.file_name().unwrap(), "SHA2-256SUMS");
+}
+
+#[test]
+fn a_name_the_user_chose_is_kept() {
+    for ranged in [true, false] {
+        assert_eq!(saved_name("/asset/8f31156f", "my setup.exe", ranged), ("my setup.exe".into(), None));
+    }
+}
+
+#[test]
+fn reads_the_name_in_a_content_disposition_header() {
+    for (header, name) in [
+        ("attachment; filename=setup.exe", Some("setup.exe")),
+        ("attachment; filename=\"my file.zip\"", Some("my file.zip")),
+        ("attachment; filename=\"a; b.zip\"; size=3", Some("a; b.zip")),
+        ("attachment; filename=\"a \\\"b\\\".zip\"", Some("a _b_.zip")),
+        ("attachment;FileName = x.pdf", Some("x.pdf")),
+        ("attachment; filename=\"plain.txt\"; filename*=UTF-8''na%C3%AFve%20file.txt", Some("na\u{ef}ve file.txt")),
+        ("attachment; filename=\"..\\..\\evil/up.exe\"", Some("up.exe")),
+        ("attachment; filename=\"\"", None),
+        ("attachment", None),
+        ("inline", None),
+        ("", None),
+    ] {
+        assert_eq!(served_name(header).as_deref(), name, "{header}");
+    }
 }
 
 #[test]
