@@ -1,6 +1,6 @@
 [package]
 name = "parcel-downloads"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2021"
 description = "ByteBoost: a free, open-source download manager for Windows, Linux and macOS"
 license = "MIT"

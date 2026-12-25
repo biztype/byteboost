@@ -386,35 +386,20 @@ impl Transfer<'_> {
         self.whole(self.request().call()?)
     }
 
+    /// The name to save as. A name the user chose always wins. One that was only guessed from the
+    /// link gives way to the server's own, like in a browser: many links end in a code.
     fn name_from(&self, response: &ureq::Response) -> String {
-        if self.job.name != "download" {
-            return self.job.name.clone();
-        }
-        let header = response.header("Content-Disposition").unwrap_or("");
-        let fields: Vec<_> = header
-            .split(';')
-            .skip(1)
-            .filter_map(|part| part.trim().split_once('='))
-            .collect();
-        if let Some((_, value)) = fields
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case("filename*"))
-        {
-            if let Some((encoding, rest)) = value.split_once('\'') {
-                if let Some((_, encoded)) = rest.split_once('\'') {
-                    if encoding.eq_ignore_ascii_case("utf-8") {
-                        return clean_name(
-                            &percent_encoding::percent_decode_str(encoded).decode_utf8_lossy(),
-                        );
-                    }
-                }
+        let name = &self.job.name;
+        let guessed = name == "download"
+            || url::Url::parse(&self.job.url).is_ok_and(|url| crate::model::file_name(&url) == *name);
+        let served = response.header("Content-Disposition").filter(|_| guessed).and_then(served_name);
+        match served {
+            Some(served) if served != *name => {
+                *self.progress.name.lock().unwrap() = Some(served.clone());
+                served
             }
+            _ => name.clone(),
         }
-        fields
-            .iter()
-            .find(|(key, _)| key.eq_ignore_ascii_case("filename"))
-            .map(|(_, value)| clean_name(value.trim().trim_matches('"')))
-            .unwrap_or_else(|| self.job.name.clone())
     }
 
     fn whole(&self, response: ureq::Response) -> Result<PathBuf, TransferError> {
@@ -838,6 +823,50 @@ impl Transfer<'_> {
             "Could not choose an unused file name.".into(),
         ))
     }
+}
+
+/// The file name in a Content-Disposition header, without any folders in front of it.
+fn served_name(header: &str) -> Option<String> {
+    // Split at semicolons, but not inside quotes: a file name may contain one.
+    let (mut fields, mut quoted, mut escaped) = (vec![String::new()], false, false);
+    for character in header.chars() {
+        let last = fields.last_mut().unwrap();
+        match character {
+            _ if escaped => {
+                last.push(character);
+                escaped = false;
+            }
+            '\\' if quoted => {
+                escaped = true;
+                // Some servers send plain Windows paths, so keep it unless it protects a quote.
+                last.push(character);
+            }
+            '"' => {
+                quoted = !quoted;
+                last.push(character);
+            }
+            ';' if !quoted => fields.push(String::new()),
+            _ => last.push(character),
+        }
+    }
+    let field = |wanted: &str| {
+        fields.iter().skip(1).find_map(|field| {
+            let (key, value) = field.split_once('=')?;
+            let value = value.trim();
+            let value = value.strip_prefix('"').and_then(|value| value.strip_suffix('"')).unwrap_or(value);
+            key.trim().eq_ignore_ascii_case(wanted).then(|| value.replace("\\\"", "\""))
+        })
+    };
+    let encoded = field("filename*").and_then(|value| {
+        let (encoding, rest) = value.split_once('\'')?;
+        let (_, name) = rest.split_once('\'')?;
+        encoding
+            .eq_ignore_ascii_case("utf-8")
+            .then(|| percent_encoding::percent_decode_str(name).decode_utf8_lossy().into_owned())
+    });
+    let name = encoded.or_else(|| field("filename"))?;
+    let name = name.rsplit(['/', '\\']).next()?.trim();
+    (!name.is_empty()).then(|| clean_name(name))
 }
 
 /// Reads the connection ranges a paused download saved on disk.
