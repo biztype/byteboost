@@ -3,6 +3,14 @@
 Notable changes in each ByteBoost version. Downloads are on the
 [releases page](https://github.com/biztype/byteboost/releases).
 
+## 1.0.6
+
+### Fixed
+
+- Downloads from GitHub releases, and other sites that send you on to an address ending in a code, are
+  saved under their real name again (`Setup.exe` instead of `8f31156f-11b4-...`). A name you typed
+  yourself is still kept.
+
 ## 1.0.5
 
 ### Added
