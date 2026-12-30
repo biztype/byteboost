@@ -90,6 +90,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 ├─ release/README.txt         README shipped inside the Windows zip
 ├─ tools/make_logo.py         Draws the logo everywhere it is used: icons, setup window, browser buttons, phone page
 ├─ tools/check_release.cjs    Checks versions, document links and extension code; `--set 1.2.3` bumps the version
+├─ tools/release_notes.cjs    Prints the "What's new" text of a release page from CHANGELOG.md; `release.yml` uses it
 ├─ installer/                 Windows setup file (Inno Setup): ByteBoost.iss, build.ps1
 ├─ .github/workflows/ci.yml   Tests on all three systems, project checks, weekly check of public links
 ├─ .github/workflows/release.yml  Builds all three systems on a `v*` tag, makes a GitHub release

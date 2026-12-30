@@ -18,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node tools/check_release.cjs
+      - run: node tools/release_notes.cjs
       - name: Public links open
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: node tools/check_release.cjs --online

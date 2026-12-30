@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: node tools/check_release.cjs
+      - run: node tools/release_notes.cjs
       - name: The tag matches the version
         if: startsWith(github.ref, 'refs/tags/v')
         run: node tools/check_release.cjs --tag "$GITHUB_REF_NAME"
@@ -101,6 +102,8 @@ jobs:
         run: |
           gh release download --pattern '*macos.dmg' --dir previous
           cp "$(ls previous/*macos.dmg | head -1)" files/ByteBoost-macos.dmg
+      - name: Write what is new, from the changelog
+        run: node tools/release_notes.cjs "$TAG" > notes.md
       - uses: softprops/action-gh-release@v3
         id: published
         with:
@@ -109,11 +112,7 @@ jobs:
           files: files/*
           fail_on_unmatched_files: true
           generate_release_notes: true
-          body: |
-            See the [changelog](https://github.com/biztype/byteboost/blob/main/CHANGELOG.md) for what is new.
-
-            **Mac:** the new version is added here as `ByteBoost-<version>-macos.dmg` when its build finishes.
-            Until then, `ByteBoost-macos.dmg` is the previous version.
+          body_path: notes.md
       - name: Every download link in the documents opens
         run: node tools/check_release.cjs --online
       - name: Build the Mac app
