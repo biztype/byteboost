@@ -2,7 +2,7 @@
   <img src="native/assets/byteboost.png" alt="ByteBoost logo" width="112" height="112">
 </p>
 
-<h1 align="center">ByteBoost: free, open-source download manager</h1>
+<h1 align="center">ByteBoost: free, open-source download manager and IDM alternative</h1>
 
 <p align="center">
   <a href="https://github.com/biztype/byteboost/releases/latest"><img src="https://img.shields.io/github/v/release/biztype/byteboost?label=release" alt="Latest release"></a>
@@ -11,12 +11,13 @@
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-2563eb" alt="Windows, Linux and macOS">
 </p>
 
-**ByteBoost is a free, open-source download manager for Windows, Linux and macOS.** It splits
+**ByteBoost is a free, open-source download manager for Windows, Linux and macOS, and an alternative
+to Internet Download Manager (IDM).** It splits
 files into parts to download them faster, resumes interrupted downloads, and takes over downloads
 from Chrome, Edge, Brave and other browsers. It also handles video sites, torrents and MEGA links.
 It is written in Rust and has no ads and no account.
 
-[**Download**](#download) · [Features](#features) · [Questions](#questions-and-answers) · [Contribute](#contribute)
+[**Download**](#download) · [Features](#features) · [ByteBoost and IDM](#byteboost-and-internet-download-manager-idm) · [Questions](#questions-and-answers) · [Contribute](#contribute)
 
 ![ByteBoost main window: the chosen download as a wall of blocks that fill up, with the list below](docs/images/byteboost-downloads.png)
 
@@ -57,6 +58,22 @@ On Windows, ByteBoost fetches `yt-dlp` from its official releases the first time
 Other optional tools (Deno, FFmpeg, `aria2`, and `yt-dlp` on Linux and macOS) are not bundled; the
 app explains when they are needed.
 
+## ByteBoost and Internet Download Manager (IDM)
+
+Looking for a free IDM alternative? This is how the two differ:
+
+| | ByteBoost | Internet Download Manager |
+| --- | --- | --- |
+| Price | Free, with no trial period | Paid, after a free trial |
+| Source code | Open (MIT License) | Closed |
+| Systems | Windows, Linux and macOS | Windows |
+
+ByteBoost does the same main jobs: faster downloads in parts, pause and resume, queues, schedules, and
+catching downloads from the browser. It also handles torrents and MEGA links. IDM has been around
+much longer and has been tried on more websites.
+
+ByteBoost is a separate project. It is not connected to IDM or its maker, Tonec.
+
 ## Questions and answers
 
 ### Is ByteBoost free?
@@ -65,9 +82,8 @@ Yes. It is free to use, has no ads, and its source code is open under the MIT Li
 
 ### Is ByteBoost an alternative to Internet Download Manager (IDM)?
 
-Yes. It covers the same main jobs: faster downloads in parts, resuming, queues, schedules and
-catching browser downloads. Unlike IDM, it is open source and also runs on Linux and macOS.
-ByteBoost is not connected to IDM or its makers.
+Yes, a free one that also runs on Linux and macOS. See
+[ByteBoost and IDM](#byteboost-and-internet-download-manager-idm) for the differences.
 
 ### Which browsers does it work with?
 
@@ -83,8 +99,9 @@ services such as Netflix do not work. Download only what you have the right to d
 ### Does it collect my data?
 
 ByteBoost has no analytics and no account. Your download list and settings stay on your computer.
-The extension talks only to the app on the same computer. Once a week the app checks GitHub for
-new versions of itself and yt-dlp; you can turn that off in Settings.
+The extension talks only to the app on the same computer. The app checks
+GitHub for a new version of itself every three hours, and lets yt-dlp update itself once a week; you
+can turn that off in Settings.
 
 ### How ready is it on Linux and macOS?
 
