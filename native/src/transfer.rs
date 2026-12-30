@@ -21,19 +21,6 @@ pub enum Link {
     Failed,
 }
 
-impl Link {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Waiting => "Waiting",
-            Self::Connecting => "Connecting…",
-            Self::Receiving => "Receiving data…",
-            Self::Complete => "Complete",
-            Self::Disconnected => "Disconnected",
-            Self::Failed => "Error",
-        }
-    }
-}
-
 /// One byte range of the file and the connection fetching it.
 #[derive(Clone, Debug)]
 pub struct Segment {
@@ -183,12 +170,53 @@ impl RateLimit {
     }
 }
 
+/// Takes turns when a website allows fewer connections than there are parts: a refused part
+/// waits until another one is done, so the website's limit is kept.
+struct Turns {
+    /// Parts being fetched now, and places that became free.
+    state: Mutex<(usize, usize)>,
+}
+
+impl Turns {
+    /// Waits for a free place. False when no other part is left that could free one.
+    fn wait(&self, progress: &Progress) -> Result<bool, TransferError> {
+        self.state.lock().unwrap().0 -= 1;
+        loop {
+            progress.check()?;
+            {
+                let mut state = self.state.lock().unwrap();
+                if state.1 > 0 {
+                    *state = (state.0 + 1, state.1 - 1);
+                    break;
+                }
+                if state.0 == 0 {
+                    return Ok(false);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(45));
+        }
+        // The website needs a moment to notice that the other connection is gone.
+        for _ in 0..10 {
+            progress.check()?;
+            std::thread::sleep(Duration::from_millis(45));
+        }
+        Ok(true)
+    }
+
+    fn done(&self, free: bool) {
+        let mut state = self.state.lock().unwrap();
+        *state = (state.0.saturating_sub(1), state.1 + usize::from(free));
+    }
+}
+
 #[derive(Debug)]
 pub enum TransferError {
     Paused,
     Changed,
     /// A problem that may clear up, such as a timeout, dropped connection or 5xx reply.
     Failed(String),
+    /// Too many requests or connections (429, 503).
+    Busy(String),
     /// A refusal that retrying will not fix, such as 403 Forbidden or 404 Not Found.
     Rejected(String),
     /// MEGA's transfer quota is used up; try again after this many seconds, if MEGA said.
@@ -208,7 +236,9 @@ impl From<ureq::Error> for TransferError {
         match error {
             ureq::Error::Status(code, _) => {
                 let message = format!("Server returned HTTP {code}{}.", status_hint(code));
-                if retryable_status(code) {
+                if matches!(code, 429 | 503) {
+                    Self::Busy(message)
+                } else if retryable_status(code) {
                     Self::Failed(message)
                 } else {
                     Self::Rejected(message)
@@ -512,6 +542,7 @@ impl Transfer<'_> {
                 .collect(),
         );
         let mut failure = None;
+        let turns = Turns { state: Mutex::new((plan.parts.len(), 0)) };
         std::thread::scope(|scope| {
             let workers: Vec<_> = plan
                 .parts
@@ -519,9 +550,27 @@ impl Transfer<'_> {
                 .zip(existing)
                 .enumerate()
                 .map(|(index, (&(start, end), length))| {
-                    let plan = &plan;
+                    let (plan, turns) = (&plan, &turns);
                     scope.spawn(move || {
-                        let result = self.segment(plan, index, start + length, end);
+                        let mut from = start + length;
+                        let result = loop {
+                            let result = self.segment(plan, index, from, end);
+                            let Err(TransferError::Busy(_)) = &result else {
+                                // A part that was complete before opened no connection.
+                                turns.done(result.is_ok() && from <= end);
+                                break result;
+                            };
+                            self.progress.update(index, |segment| {
+                                segment.link = Link::Waiting;
+                                segment.note = "This website allows fewer connections at once.".into();
+                            });
+                            match turns.wait(self.progress) {
+                                Ok(true) => self.progress.update(index, |segment| segment.note.clear()),
+                                Ok(false) => break result,
+                                Err(paused) => break Err(paused),
+                            }
+                            from = start + self.part(index).metadata().map_or(0, |meta| meta.len());
+                        };
                         self.settle(index, &result);
                         result
                     })
@@ -767,7 +816,7 @@ impl Transfer<'_> {
                 segment.link = Link::Failed;
                 segment.note = "The file changed on the server.".into();
             }
-            Err(TransferError::Failed(message) | TransferError::Rejected(message)) => {
+            Err(TransferError::Failed(message) | TransferError::Busy(message) | TransferError::Rejected(message)) => {
                 segment.link = Link::Failed;
                 segment.note = message.clone();
             }

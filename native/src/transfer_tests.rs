@@ -12,6 +12,10 @@ struct ServerState {
     headers: Vec<(String, String)>,
     /// The Content-Disposition header to answer with.
     disposition: Option<String>,
+    /// More part requests than this at once are refused; 0 for any number.
+    most: usize,
+    open: usize,
+    refused: usize,
 }
 
 struct Fixture {
@@ -111,9 +115,23 @@ fn serve(mut socket: TcpStream, state: &Mutex<ServerState>, ranged: bool) -> io:
     if let Some((start, end)) =
         range.filter(|_| ranged && condition.as_ref().is_none_or(|value| *value == etag))
     {
-        state.lock().unwrap().range_starts.push(start as u64);
+        {
+            let mut state = state.lock().unwrap();
+            if state.most > 0 && state.open >= state.most {
+                state.refused += 1;
+                drop(state);
+                return write!(socket, "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+            state.open += 1;
+            state.range_starts.push(start as u64);
+        }
+        if state.lock().unwrap().most > 0 && end > start {
+            thread::sleep(Duration::from_millis(150));
+        }
         write!(socket, "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {start}-{end}/{SIZE}\r\nContent-Length: {}\r\nETag: {etag}\r\n{named}Connection: close\r\n\r\n", end - start + 1)?;
-        socket.write_all(&data[start..=end])?;
+        let sent = socket.write_all(&data[start..=end]);
+        state.lock().unwrap().open -= 1;
+        sent?;
     } else {
         write!(socket, "HTTP/1.1 200 OK\r\nContent-Length: {SIZE}\r\nAccept-Ranges: none\r\n{named}Connection: close\r\n\r\n")?;
         socket.write_all(&data)?;
@@ -339,6 +357,19 @@ fn downloads_from_a_server_without_ranges_without_overwriting_an_existing_file()
     assert_eq!(path.file_name().unwrap(), "file (1).bin");
     assert_eq!(fs::read(path).unwrap(), content(0));
     assert_eq!(fs::read(job.folder.join("file.bin")).unwrap(), b"existing");
+}
+
+#[test]
+fn keeps_to_the_number_of_connections_a_website_allows() {
+    for most in [1, 2] {
+        let server = Fixture::new(true);
+        server.state.lock().unwrap().most = most;
+        let work = tempfile::tempdir().unwrap();
+        let job = fixture_job(work.path(), &server);
+        let saved = run(&job, work.path(), 4, Arc::new(Progress::new()), Arc::new(RateLimit::new(0)), Arc::new(RateLimit::new(0)), &Network::default()).unwrap();
+        assert_eq!(fs::read(saved).unwrap(), content(0));
+        assert!(server.state.lock().unwrap().refused > 0, "the test really hit the limit");
+    }
 }
 
 #[test]

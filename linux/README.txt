@@ -6,8 +6,12 @@ Install (for your user, no sudo):
 Then open ByteBoost from your app menu. To remove it: ./install.sh --uninstall
 Or run it straight from this folder: ./byteboost
 
-Works on x86_64 distributions with X11 or Wayland and OpenGL (Ubuntu 22.04+,
-Debian 12+, Fedora 38+, Linux Mint 21+ and similar).
+Works on x86_64 distributions with X11 or Wayland (Ubuntu 22.04+, Debian 12+,
+Fedora 38+, Linux Mint 21+ and similar).
+
+Needed for the window: WebKitGTK 4.1. Many desktops have it already.
+  Ubuntu / Debian:  sudo apt install libwebkit2gtk-4.1-0
+  Fedora:           sudo dnf install webkit2gtk4.1
 
 Optional extras (install with your package manager):
   yt-dlp, ffmpeg      videos from YouTube, Instagram and other sites

@@ -66,7 +66,7 @@ function makeRelease(output) {
 if (process.argv[2] === 'linux') {
   const run = spawnSync('docker', ['run', '--rm',
     '-v', `${__dirname}:/app`, '-v', 'byteboost-cargo:/usr/local/cargo/registry', '-w', '/app',
-    'rust:1-bookworm', 'sh', 'linux/build.sh'], { stdio: 'inherit' });
+    'rust:1-bookworm', 'sh', '-c', 'apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev >/dev/null && sh linux/build.sh'], { stdio: 'inherit' });
   process.exit(run.status ?? 1);
 }
 
@@ -88,7 +88,6 @@ if (build.error) console.error(build.error.message);
 process.exitCode = build.status ?? 1;
 
 if (build.status === 0 && process.platform === 'win32') {
-  // Craft Anything starts the packaged executable from Build/ for its screenshot check.
   const output = path.join(__dirname, 'Build');
   const executable = 'ByteBoost.exe';
   mkdirSync(output, { recursive: true });

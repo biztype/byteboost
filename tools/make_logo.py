@@ -7,25 +7,31 @@ Construction (256 canvas, centred on 128,128 before the last step):
         the right edges 2:5, so each pair is parallel and they close towards the bottom.
   Centre  the solid left side outweighs the cut right side, so a B whose box is centred looks
         too far left and low. The bolt sits 4 to the left and the whole mark moves by NUDGE.
+  Surface  the same light as our other apps: a blue glow, fine grain and a thin bright rim. The SVG files are the plain version.
 Sizes of 32 px and below have their own drawing: a wider bolt, with edges on whole pixels.
 
-Usage: python tools/make_logo.py            (needs Pillow; rewrites the files in the repository)
+Usage: python tools/make_logo.py            (needs Pillow and numpy; rewrites the files in the repository)
 """
+import base64
+import io
 import math
 import re
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 S = 256
 TILE_TOP, TILE_BOTTOM = (0x2E, 0x74, 0xFF), (0x0B, 0x45, 0xF5)
 WHITE, BLUE = (0xFF, 0xFF, 0xFF), (0x15, 0x57, 0xFF)
 TILE_RADIUS = 57
+LIFT = 12  # how far the bolt's step sits above the middle
+RIGHT = 4  # and how far the bolt moves right; under one pixel in tiny icons, so they go without
 NUDGE = (1.5, -2)  # makes the mark look centred, not just measure centred
 
 
-def shape(step=8, widen=0, end=0, box=(52, 40, 204, 216), nudge=(0, 0)):
+def shape(step=8, widen=0, end=0, box=(52, 40, 204, 216), nudge=(0, 0), lift=LIFT, right_by=0):
     """The two pieces as corners (x, y, radius). `step` is half the flat step's thickness,
     `widen` and `end` open the bolt for tiny sizes, and `box` places the B."""
     left, top, right, bottom = box
@@ -33,8 +39,8 @@ def shape(step=8, widen=0, end=0, box=(52, 40, 204, 216), nudge=(0, 0)):
     def c(x, y, r):
         return (left + (x - 52) * (right - left) / 152, top + (y - 40) * (bottom - top) / 176, r)
 
-    upper, lower = 128 - step, 128 + step
-    a1, a2, b1, b2 = 80 - widen, 120 - widen, 106 + widen, 146 + widen
+    upper, lower = 128 - lift - step, 128 - lift + step
+    a1, a2, b1, b2 = (v + right_by for v in (80 - widen, 120 - widen, 106 + widen, 146 + widen))
     pieces = [
         [c(52, 40, 12), (a1 + 0.2 * (lower - top), top, 5), (a1, lower, 4), (a2, lower, 4),
          (a2 - 0.2 * (bottom - lower) - end, bottom, 2), c(84, 216, 12), c(52, 184, 12)],
@@ -47,12 +53,12 @@ def shape(step=8, widen=0, end=0, box=(52, 40, 204, 216), nudge=(0, 0)):
 
 def for_size(size):
     if size <= 16:
-        return shape(16, 1, 4, (48, 32, 208, 224))
+        return shape(16, 1, 4, (48, 32, 208, 224), lift=16)
     if size <= 24:
-        return shape(32 / 3, 2, 3, (160 / 3, 128 / 3, 608 / 3, 640 / 3))
+        return shape(32 / 3, 2, 3, (160 / 3, 128 / 3, 608 / 3, 640 / 3), lift=32 / 3)
     if size <= 32:
-        return shape(8, 3, 2, (48, 40, 208, 216))
-    return shape(nudge=NUDGE)
+        return shape(8, 3, 2, (48, 40, 208, 216), lift=16)
+    return shape(nudge=NUDGE, right_by=RIGHT)
 
 
 def corners(points):
@@ -89,19 +95,43 @@ def outline(piece, steps=16):
     return points
 
 
+def surface(n):
+    """The tile's light, n x n: glow and grain."""
+    y, x = (np.mgrid[0:n, 0:n] + 0.5) / n
+    def spot(cx, cy, reach):
+        return np.exp(-(((x - cx) ** 2 + (y - cy) ** 2) / reach ** 2))[..., None]
+    def toward(base, colour, amount):
+        return base + (np.array(colour, float) - base) * amount
+    c = np.empty((n, n, 3)); c[:] = (0x14, 0x50, 0xF2)
+    c = toward(c, (0x05, 0x12, 0x52), 0.88 * spot(0.92, 0.12, 0.46))
+    c = toward(c, (0x3D, 0x86, 0xFF), 0.95 * spot(0.02, 0.36, 0.42))
+    c = toward(c, (0x36, 0x7C, 0xFF), 0.95 * spot(0.74, 0.98, 0.36))
+    grain = np.random.default_rng(7).normal(0, 1, (n, n, 1))
+    c = c + grain * (7 if n >= 96 else 3 if n >= 48 else 0)
+    return Image.fromarray(np.clip(c, 0, 255).astype("uint8"), "RGB")
+
+
 def render(size, margin=0.0):
     """The tile at `size` pixels; `margin` is the empty border macOS icons keep (0 to 1)."""
     big = size * 8 if size <= 256 else size * 4
     inset = big * margin
     f = (big - 2 * inset) / S
-    column = Image.new("RGBA", (1, big))
-    for y in range(big):
-        t = max(0.0, min(1.0, (y - inset) / (big - 2 * inset)))
-        column.putpixel((0, y), tuple(round(a + (b - a) * t) for a, b in zip(TILE_TOP, TILE_BOTTOM)) + (255,))
-    colours = column.resize((big, big))
-    draw = ImageDraw.Draw(colours)
+    tile = round(size * (1 - 2 * margin))
+    colours = Image.new("RGB", (big, big))
+    colours.paste(surface(tile).resize((round(big - 2 * inset),) * 2, Image.Resampling.NEAREST), (round(inset),) * 2)
+    # The thin bright rim, then the mark with a soft shadow, so it stands off the tile.
+    rim = Image.new("L", (big, big), 0)
+    width = max(1.6 * f, big / size * 0.8)
+    ImageDraw.Draw(rim).rounded_rectangle([inset, inset, big - 1 - inset, big - 1 - inset], radius=TILE_RADIUS * f, outline=95 if size > 24 else 0, width=round(width))
+    colours.paste((0xB8, 0xD6, 0xFF), (0, 0), rim)
+    mark = Image.new("L", (big, big), 0)
     for piece in for_size(size):
-        draw.polygon([(inset + x * f, inset + y * f) for x, y in outline(piece)], fill=WHITE + (255,))
+        ImageDraw.Draw(mark).polygon([(inset + x * f, inset + y * f) for x, y in outline(piece)], fill=255)
+    if size >= 48:
+        shade = Image.new("L", (big, big), 0)
+        shade.paste(mark, (0, round(4 * f)))
+        colours.paste((0x02, 0x0A, 0x3A), (0, 0), shade.filter(ImageFilter.GaussianBlur(7 * f)).point(lambda v: v * 0.6))
+    colours.paste(WHITE, (0, 0), mark)
     mask = Image.new("L", (big, big), 0)
     ImageDraw.Draw(mask).rounded_rectangle([inset, inset, big - 1 - inset, big - 1 - inset], radius=TILE_RADIUS * f, fill=255)
     # Shrink colour and outline apart, so the rounded edge keeps its blue instead of darkening.
@@ -140,6 +170,17 @@ def set_path(path, name, pieces):
     path.write_bytes(text.encode("utf-8"))
 
 
+def set_picture(path, name, size):
+    """Puts the finished icon into every `<img class="name" src="...">` of a page."""
+    data = io.BytesIO()
+    render(size).save(data, "PNG", optimize=True)
+    text, count = re.subn(rf'(<img class="{name}" src=")[^"]*', lambda m: m[1] + "data:image/png;base64," + base64.b64encode(data.getvalue()).decode(),
+                          path.read_bytes().decode("utf-8"))
+    if not count:
+        raise SystemExit(f"{path} has no {name} picture")
+    path.write_bytes(text.encode("utf-8"))
+
+
 def wizard(width, height, size):
     """A picture for the Windows setup window: the icon centred on white."""
     picture = Image.new("RGB", (width, height), (255, 255, 255))
@@ -173,11 +214,11 @@ def main():
     frames[-1].save(assets / "byteboost.ico", sizes=[(size, size) for size in sizes], append_images=frames[:-1])
     wizard(110, 110, 96).save(ROOT / "installer" / "wizard-small.bmp")
     wizard(164, 314, 112).save(ROOT / "installer" / "wizard-large.bmp")
-    # The mark drawn inside the browser buttons (small drawing) and the phone page.
+    # The mark drawn inside the browser buttons, and the whole icon in the app (the phone page asks for /icon.png).
     for script in ("content.js", "mega.js"):
         set_path(ROOT / "extension" / script, "byteboost-mark", for_size(16))
     set_path(ROOT / "extension" / "instagram.js", "byteboost-mark", for_size(32))
-    set_path(ROOT / "native" / "src" / "remote.rs", "byteboost-mark", for_size(64))
+    set_picture(ROOT / "native" / "ui" / "index.html", "logo", 84)
     print("Icons written.")
 
 

@@ -740,9 +740,9 @@ impl Manager {
                             "This server requires restarting the file from the beginning.".into();
                     }
                 }
-                Err(error @ (TransferError::Failed(_) | TransferError::Rejected(_))) => {
+                Err(error @ (TransferError::Failed(_) | TransferError::Busy(_) | TransferError::Rejected(_))) => {
                     let (message, retryable) = match error {
-                        TransferError::Failed(message) => (message, true),
+                        TransferError::Failed(message) | TransferError::Busy(message) => (message, true),
                         TransferError::Rejected(message) => (message, false),
                         _ => unreachable!(),
                     };

@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ByteBoost</title>
+<style>
+/* From the same house as Sound Player: a dark room, grainy light, white for what is chosen. Its own part is the block:
+   a file is a wall of glass blocks that light up as they arrive, always in ByteBoost's blue.
+   --hot (bright), --deep (dark), --warm (the block that lands now). */
+@property --hot{syntax:"<color>";inherits:true;initial-value:#2f6bff}
+@property --deep{syntax:"<color>";inherits:true;initial-value:#0d2478}
+@property --warm{syntax:"<color>";inherits:true;initial-value:#a9ecff}
+:root{color-scheme:dark;--bg:#050506;--ink:#f4f4f5;--on-ink:#111113;--soft:#9a9aa3;--card:#101012eb;--sheet:#141416;--well:#1b1b1e;--lift:#242428;--over:#ffffff0f;--line:#ffffff12;--good:#5fdca0;--warn:#ffc26b;--err:#ff9b8a;--room:.8;transition:--hot .7s,--deep .7s,--warm .7s}
+:root.light{color-scheme:light;--bg:#eceef3;--ink:#17181c;--on-ink:#fff;--soft:#5d616c;--card:#fffffff0;--sheet:#fff;--well:#eceef3;--lift:#e2e5ec;--over:#0000000d;--line:#00000014;--good:#0c7a4a;--warn:#8a5600;--err:#b3341f;--room:.26}
+*{box-sizing:border-box;margin:0;-webkit-user-select:none;user-select:none}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--ink);font:13px/1.45 "Segoe UI Variable Text","Segoe UI","Inter","Cantarell","Noto Sans",system-ui,sans-serif;display:grid;grid-template:64px minmax(0,1fr)/220px minmax(0,1fr)}
+body::before,body::after{content:"";position:fixed;inset:0;pointer-events:none}
+body::before{background:radial-gradient(56% 46% at 62% 0%,color-mix(in oklab,color-mix(in oklab,var(--hot) 35%,var(--deep)) 58%,transparent),transparent),radial-gradient(30% 40% at 0% 100%,color-mix(in oklab,var(--deep) 36%,transparent),transparent),linear-gradient(transparent,transparent);opacity:var(--room)}
+body::after{background-image:var(--grain);opacity:.032}
+body>*{position:relative;z-index:1}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;cursor:pointer;border-radius:12px;transition:background .18s,color .18s,box-shadow .18s,opacity .18s,scale .18s}
+button:disabled{opacity:.35;cursor:default}
+:focus{outline:0}:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none;display:block}
+h1,h2,h3,.big{font-family:"Segoe UI Variable Display","Segoe UI","Inter","Cantarell","Noto Sans",system-ui,sans-serif}
+h2{font-size:15px;font-weight:600}.soft{color:var(--soft)}.err{color:var(--err)}.good{color:var(--good)}.warn{color:var(--warn)}
+.num{font-variant-numeric:tabular-nums}.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}[hidden]{display:none!important}
+.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 17px;font-weight:500;white-space:nowrap;background:var(--well);flex:none}
+.pill svg{width:15px;height:15px}.pill:hover:not(:disabled){background:var(--lift)}.pill:active:not(:disabled){scale:.97}
+.pill.quiet{background:none;color:var(--soft);padding:0 13px}.pill.quiet:hover:not(:disabled){background:var(--over);color:var(--ink)}
+/* Light from inside the edge. */
+.pill.hot{color:#fff;background:color-mix(in oklab,var(--deep) 72%,#101012);box-shadow:inset 0 0 16px color-mix(in oklab,var(--hot) 62%,transparent),inset 0 0 0 1px color-mix(in oklab,var(--hot) 45%,transparent)}
+.pill.hot:hover:not(:disabled){background:color-mix(in oklab,var(--deep) 88%,#2a2a2e)}
+.light .pill.hot{background:var(--ink);box-shadow:none}.light .pill.hot:hover:not(:disabled){background:#34363d}
+.icon{width:36px;height:36px;display:grid;place-items:center;color:var(--soft);flex:none}.icon:hover:not(:disabled){background:var(--over);color:var(--ink)}
+.tile{background:var(--card);border-radius:20px;padding:20px;min-width:0}
+
+aside{grid-row:1/-1;padding:12px 0 12px 12px;min-height:0;z-index:3!important}
+nav{height:100%;width:204px;background:var(--card);border-radius:20px;padding:10px;display:flex;flex-direction:column;gap:2px}
+#brand{display:flex;align-items:center;gap:10px;height:44px;padding:0 10px;margin-bottom:10px;font:600 16px "Segoe UI Variable Display","Segoe UI","Inter","Cantarell","Noto Sans",system-ui,sans-serif;letter-spacing:-.02em}#brand svg{width:26px;height:26px;stroke:none;fill:var(--hot)}
+.item{position:relative;height:38px;flex:none;border-radius:11px;display:flex;align-items:center;gap:12px;padding:0 12px;color:var(--soft);font-weight:500;text-align:left}.item span{flex:1}.item small{font-size:12px;font-variant-numeric:tabular-nums;opacity:.8}.item.low{margin-top:auto}.item.gap{margin-top:14px}
+.item:hover{color:var(--ink);background:var(--over)}.item[aria-current]{background:var(--ink);color:var(--on-ink);font-weight:600}
+header{display:flex;align-items:center;gap:8px;padding:12px 10px 0 4px;min-width:0;z-index:2!important}
+#pulse{height:44px;padding:0 20px 0 6px;display:flex;align-items:center;gap:11px;background:var(--card);min-width:0;text-align:left}#pulse:hover:not(:disabled){background:var(--lift)}#pulse:disabled{opacity:1}
+#pulse .orb{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--over);flex:none}#pulse .orb svg{width:15px;height:15px;stroke-width:2}#pulse.on .orb{background:var(--ink);color:var(--on-ink)}
+#pulse b{font-weight:600;white-space:nowrap}#pulse span{color:var(--soft)}
+#find{flex:1;min-width:40px;display:flex;justify-content:flex-end}#find label{display:flex;align-items:center;gap:9px;height:38px;width:min(250px,100%);background:var(--card);border-radius:12px;padding:0 15px;color:var(--soft)}#find label:focus-within{box-shadow:inset 0 0 0 1.5px var(--soft)}#find svg{width:15px;height:15px}
+#find input{flex:1;min-width:0;border:0;background:none;color:var(--ink);user-select:text;-webkit-user-select:text}input::placeholder,textarea::placeholder{color:var(--soft);opacity:.85}#find input::-webkit-search-cancel-button{display:none}
+.win{display:flex;margin-left:4px}.win svg{width:15px;height:15px;stroke-width:1.5}.win button:last-child:hover{background:#d8392f!important;color:#fff!important}
+
+main{padding:12px 12px 12px 4px;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--soft) 45%,transparent) transparent}
+.page{display:none;min-height:100%}.page.on{display:grid;animation:in .4s cubic-bezier(.2,.8,.2,1)}@keyframes in{from{opacity:0;scale:.988}}
+
+/* Downloads: the wall with the file you picked, then the list. */
+#downloads.on{height:100%;grid-template:auto auto minmax(0,1fr)/minmax(0,1fr);gap:0}
+#hero{background:var(--card);border-radius:20px;display:grid;grid-template:minmax(0,1fr) auto/252px minmax(0,1fr);gap:16px 28px;padding:22px 24px 20px;height:266px}
+#who{display:flex;flex-direction:column;min-width:0}#who h2{font-size:13.5px;line-height:1.35;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#who .big{font-size:68px;font-weight:600;letter-spacing:-.055em;line-height:1;margin:auto 0 2px -3px}#who .big small{font-size:32px;letter-spacing:-.02em;color:var(--soft);margin-left:3px}#who .big.word{font-size:40px;letter-spacing:-.035em}#who p{font-size:13.5px}
+#wall{width:100%;height:100%;display:block;min-height:0}
+#hero .acts{display:flex;gap:6px;align-items:center}#hero .acts .pill:first-child{min-width:128px}
+#hero dl{display:flex;gap:26px;align-items:end;min-width:0;font-size:12.5px}#hero dl div{min-width:0;flex:none}#hero dl div.long{flex:0 1 auto}dt{color:var(--soft)}dd{margin:0;font-weight:500}
+#bar{display:flex;align-items:center;gap:8px;min-height:44px;padding:12px 0 8px}
+.seg{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-radius:12px;padding:4px;--n:3;--i:0}.seg.deep{background:var(--well)}
+.seg::before{content:"";position:absolute;left:4px;top:4px;bottom:4px;width:calc((100% - 8px)/var(--n));translate:calc(100%*var(--i));border-radius:12px;background:var(--ink);transition:translate .34s cubic-bezier(.3,1.25,.5,1)}
+.seg button{position:relative;height:30px;padding:0 15px;color:var(--soft);font-weight:500;white-space:nowrap}.seg button:hover{color:var(--ink)}.seg button[aria-pressed=true]{color:var(--on-ink);font-weight:600}
+#bar .end{margin-left:auto;display:flex;gap:2px;align-items:center}#picked{display:flex;align-items:center;gap:6px;flex:1;min-width:0}#picked b{font-weight:600;margin:0 6px 0 10px;white-space:nowrap}
+#list{overflow:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:4px;border-radius:16px;min-height:0;padding-bottom:4px}
+.job{position:relative;flex:none;height:62px;display:grid;grid-template-columns:42px minmax(0,1fr) 152px auto;align-items:center;gap:14px;padding:0 14px 0 10px;background:var(--card);border-radius:16px;cursor:default}
+.job:hover{background:color-mix(in oklab,var(--lift) 72%,var(--card))}.job.pick{box-shadow:inset 3px 0 0 var(--hot);background:color-mix(in oklab,var(--deep) 26%,var(--card))}.light .job.pick{background:color-mix(in oklab,var(--hot) 9%,#fff)}
+/* A row of small blocks: the wall in one line. */
+.cells{height:9px;background:linear-gradient(90deg,var(--c1),var(--c2)) 0/calc(var(--p)*100%) 100% no-repeat,color-mix(in oklab,var(--ink) 13%,transparent);--c1:color-mix(in oklab,var(--ink) 34%,transparent);--c2:var(--c1);transition:background-size .5s linear;-webkit-mask:repeating-linear-gradient(90deg,#000 0 8px,#0000 8px 11px);mask:repeating-linear-gradient(90deg,#000 0 8px,#0000 8px 11px)}
+.busy .cells{--c1:var(--hot);--c2:color-mix(in oklab,var(--hot) 45%,var(--warm))}
+.glass,.face{position:relative;width:42px;height:42px;padding:0;border-radius:11px;display:grid;place-items:center;color:var(--soft);background:var(--well);flex:none;overflow:hidden}.busy .face,.glass{color:#fff;background:linear-gradient(160deg,var(--deep),var(--hot))}.busy .face::before,.glass::before{content:"";position:absolute;inset:0;background-image:var(--grain);mix-blend-mode:overlay;opacity:.26}.glass svg,.face svg{width:20px;height:20px;position:relative}
+.face .tick{opacity:0;transition:.14s;position:absolute;inset:0;display:grid;place-items:center;background:var(--ink);color:var(--on-ink)}.face .tick svg{width:18px;height:18px;stroke-width:2.2}.job.tick .tick{opacity:1}
+.face:hover::after{content:"";position:absolute;inset:0;border-radius:11px;box-shadow:inset 0 0 0 2px var(--ink)}
+.job b{font-weight:600;font-size:13.5px;display:block}.job .sub{font-size:12.5px;color:var(--soft)}
+.job .now{display:grid;justify-items:end;text-align:right;min-width:88px}.job .acts{display:none;align-items:center}
+.job:hover .acts,.job:focus-within .acts{display:flex}.job .tail{display:flex;align-items:center;gap:8px}.job .acts .icon:hover{background:color-mix(in oklab,var(--ink) 14%,transparent)}
+.none{margin:auto;text-align:center;padding:30px;max-width:340px}.none b{display:block;font-size:17px;font-weight:600;margin-bottom:4px}
+
+#note{font-size:12.5px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px}
+
+/* Nothing here yet: blocks that fall as an arrow, and one box to paste into. */
+#start{grid-row:1/-1;display:grid;grid-template-rows:minmax(180px,1fr) auto;justify-items:center;text-align:center;padding-bottom:5vh}
+#start .stage{position:relative;width:100%;min-height:0}#start canvas{position:absolute;inset:0;width:100%;height:100%}
+#start h1{font-size:34px;font-weight:600;letter-spacing:-.03em}#start>div>p{margin:4px 0 20px}
+.paste{display:flex;align-items:center;gap:6px;width:min(560px,calc(100vw - 260px));height:58px;border-radius:12px;background:var(--card);padding:0 8px 0 24px}.paste:focus-within{box-shadow:inset 0 0 0 1.5px var(--soft)}.paste input{flex:1;min-width:0;border:0;background:none;font-size:14.5px;user-select:text;-webkit-user-select:text}.paste .pill{height:42px}
+#start .more{display:flex;justify-content:center;gap:4px;margin-top:14px;flex-wrap:wrap}
+
+/* Pages with one column of lines. */
+.narrow{max-width:760px;width:100%;margin:0 auto;align-content:start;gap:10px;padding:22px 0 30px}
+.narrow>h1,.head h1{font-size:34px;font-weight:600;letter-spacing:-.028em;line-height:1.15}.narrow>h1,.narrow>h1+p,.head{padding:0 22px}.narrow>h1+p{padding-bottom:12px}.head{display:flex;align-items:end;gap:12px;padding-bottom:12px}.head div{flex:1}
+.narrow h3{font-size:13px;font-weight:600;color:var(--soft);padding:16px 22px 2px}
+.group{display:grid;gap:6px}
+.line{display:flex;align-items:center;gap:14px;padding:12px 14px 12px 22px;min-height:68px;background:var(--card);border-radius:18px}.line .words{flex:1;min-width:0}.line b{font-weight:600;display:block}.line .soft{font-size:12.5px}.line .words .soft{display:block;overflow-wrap:anywhere}.line .lamp{width:10px;height:10px;border-radius:3px;background:var(--soft);opacity:.5;flex:none}.line .lamp.on{background:var(--good);opacity:1;box-shadow:0 0 14px var(--good)}
+.line.col{flex-direction:column;align-items:stretch;gap:12px;padding-block:16px}.line.col>.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--ink);color:var(--on-ink);font-weight:600;font-style:normal;flex:none;margin-left:-6px}
+.sw{width:52px;height:32px;background:color-mix(in oklab,var(--soft) 30%,var(--well));position:relative;flex:none;margin-right:6px}.sw::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:8px;background:#fff;opacity:.75;transition:.26s cubic-bezier(.3,1.3,.6,1)}
+.sw[aria-checked=true]{background:color-mix(in oklab,var(--deep) 50%,var(--hot));box-shadow:inset 0 0 12px var(--hot)}.sw[aria-checked=true]::after{left:24px;opacity:1}
+.step2{display:flex;align-items:center;background:var(--well);border-radius:12px;padding:3px}.step2 b{min-width:74px;text-align:center;font-weight:600}.step2 .icon{width:34px;height:34px}
+select{appearance:none;-webkit-appearance:none;background:var(--well);border:0;border-radius:12px;height:40px;padding:0 18px;max-width:240px;text-overflow:ellipsis;cursor:pointer;font-weight:500}select:hover{background:var(--lift)}
+@supports(appearance:base-select){select,::picker(select){appearance:base-select}select{display:inline-flex;align-items:center;gap:8px}select::picker-icon{scale:.65;opacity:.6}::picker(select){background:var(--sheet);border:1px solid var(--line);border-radius:16px;padding:6px;margin-top:8px;box-shadow:0 24px 70px #0009}option{border-radius:10px;padding:9px 14px}option:hover,option:focus{background:var(--over)}}
+.field{width:100%;height:42px;border:0;border-radius:12px;background:var(--well);padding:0 18px;user-select:text;-webkit-user-select:text;min-width:0}.field:focus,textarea.field:focus{box-shadow:inset 0 0 0 1.5px var(--soft);outline:0}.field.time{width:92px;text-align:center}
+textarea.field{height:auto;border-radius:16px;padding:14px 18px;resize:none;line-height:1.55;display:block;white-space:pre;overflow:auto;scrollbar-width:thin}
+.days{display:flex;gap:5px}.days button{width:40px;height:40px;background:var(--well);color:var(--soft);font-size:12px;font-weight:500}.days button[aria-pressed=true]{background:var(--ink);color:var(--on-ink);font-weight:600}
+
+#week{height:210px;padding:18px 22px 14px;display:grid;grid-template-rows:auto minmax(0,1fr)}#week>div:first-child{display:flex;align-items:baseline;gap:10px}#week .big{font-size:30px;font-weight:600;letter-spacing:-.03em}
+#bars{display:grid;grid-template-columns:repeat(7,1fr);gap:12px;margin-top:10px;min-height:0}#bars div{display:grid;grid-template-rows:minmax(0,1fr) auto;gap:6px;text-align:center;font-size:11.5px;color:var(--soft)}#bars s{align-self:end;display:block;min-height:9px;background:linear-gradient(var(--hot),var(--deep));opacity:.6;-webkit-mask:repeating-linear-gradient(0deg,#000 0 9px,#0000 9px 12px);mask:repeating-linear-gradient(0deg,#000 0 9px,#0000 9px 12px)}#bars div:last-child s{opacity:1;background:linear-gradient(var(--warm),var(--hot) 45%,var(--deep))}#bars div:last-child{color:var(--ink);font-weight:600}
+#code{font-size:52px;font-weight:600;letter-spacing:.06em;line-height:1.1;user-select:text;-webkit-user-select:text}
+
+dialog{position:fixed!important;margin:auto;border:0;border-radius:22px;padding:26px;background:var(--sheet);color:var(--ink);width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 32px);box-shadow:0 40px 120px #000b;overflow:auto;scrollbar-width:none}dialog::backdrop{background:#0009;backdrop-filter:blur(8px)}dialog[open]{animation:in .28s cubic-bezier(.2,.8,.2,1)}
+dialog h2{font-size:22px;letter-spacing:-.02em;margin-bottom:14px}dialog .foot{display:flex;gap:6px;justify-content:flex-end;align-items:center;margin-top:8px;padding:12px 0 24px;position:sticky;bottom:-26px;margin-bottom:-24px;background:var(--sheet);z-index:2}dialog .foot .pill{height:42px;padding:0 20px}dialog .foot .soft{margin-right:auto;font-size:12.5px}
+.ask{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:8px 12px;margin-top:12px}.ask>label,.ask>span{color:var(--soft);font-size:12.5px}.ask .row{display:flex;gap:6px;align-items:center;min-width:0}
+#seen{display:flex;align-items:center;gap:12px;margin-top:10px;min-height:52px;border-radius:16px;background:var(--well);padding:7px 18px 7px 8px}#seen .glass{width:38px;height:38px}#seen b{font-weight:600;display:block}#seen .soft{font-size:12.5px}
+#more{margin:12px 0 0 -12px}#more svg{transition:rotate .2s}#more[aria-expanded=true] svg{rotate:90deg}
+#small{width:min(430px,calc(100vw - 32px))}#small p{overflow-wrap:anywhere;margin-bottom:12px}#small .line{background:var(--well);margin-top:10px}
+#menu{position:fixed!important;inset:auto;margin:0;border:1px solid var(--line);border-radius:16px;padding:6px;background:var(--sheet);color:var(--ink);box-shadow:0 24px 70px #0009;min-width:216px;max-height:calc(100vh - 24px);overflow:auto;scrollbar-width:none}#menu button{display:flex;width:100%;align-items:center;gap:11px;text-align:left;padding:9px 14px;border-radius:10px}#menu button:hover,#menu button:focus-visible{background:var(--over);outline:0}#menu svg{width:16px;height:16px;color:var(--soft)}#menu hr{border:0;height:1px;background:var(--line);margin:5px 12px}#menu .chosen{margin-left:auto;color:var(--ink)}#menu .bad{color:var(--err)}#menu .bad svg{color:inherit}
+#toast{position:fixed;z-index:9;left:calc(50% + 110px);bottom:26px;translate:-50% 90px;background:var(--ink);color:var(--on-ink);border-radius:12px;padding:11px 20px;font-weight:500;transition:translate .35s cubic-bezier(.2,.9,.2,1),opacity .3s;opacity:0;pointer-events:none;max-width:calc(100vw - 140px)}#toast.on{translate:-50% 0;opacity:1}
+#drop{position:fixed;inset:0;z-index:20;background:#000b;backdrop-filter:blur(8px);display:none;place-content:center;text-align:center;color:#fff;font-size:24px;font-weight:600}body.over #drop{display:grid}
+@media(max-width:1020px){#hero{grid-template-columns:210px minmax(0,1fr)}#hero dl div:nth-child(4){display:none}.job{grid-template-columns:42px minmax(0,1fr) 108px auto}}
+@media(max-width:860px){body{grid-template-columns:80px minmax(0,1fr)}nav{width:60px}#brand{padding:0 7px}#brand b,.item span,.item small{display:none}.item{justify-content:center;padding:0}#hero{height:236px;grid-template-columns:180px minmax(0,1fr);gap:12px 18px;padding:18px}#who .big{font-size:54px}#who .big.word{font-size:32px}#hero dl div:nth-child(3){display:none}.cells{display:none}.job{grid-template-columns:42px minmax(0,1fr) auto}#new span{display:none}#new{width:38px;padding:0}.ask{grid-template-columns:1fr}.paste{width:min(560px,calc(100vw - 120px))}#toast{left:calc(50% + 40px)}}
+@media(max-height:660px){#hero{height:216px}}
+@media(prefers-reduced-motion:reduce){*,:root,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<aside><nav aria-label="Pages"><div id="brand"><svg viewBox="40 24 176 204"><path d="M53.5 50A12 12 0 0 1 65.500 38H94.600A5 5 0 0 1 99.500 43.980L82.460 129.220A4 4 0 0 0 86.380 134H116.620A4 4 0 0 1 120.540 138.780L105.820 212.390A2 2 0 0 1 103.860 214H90.470A12 12 0 0 1 81.990 210.490L57.010 185.510A12 12 0 0 1 53.500 177.030ZM138.240 41.140A5 5 0 0 1 142.890 38H160.530A12 12 0 0 1 169.010 41.510L193.990 66.490A12 12 0 0 1 197.500 74.970V101.030A12 12 0 0 1 193.990 109.510L183.160 120.340A8 8 0 0 0 183.160 131.660L201.990 150.490A12 12 0 0 1 205.500 158.970V177.030A12 12 0 0 1 201.990 185.510L177.010 210.490A12 12 0 0 1 168.530 214H112.050A2 2 0 0 1 110.200 211.260L145.310 123.490A4 4 0 0 0 141.590 118H113.410A4 4 0 0 1 109.690 112.510Z"/></svg><b>ByteBoost</b></div></nav></aside>
+<header data-grab>
+  <button id="pulse"><i class="orb"></i><b></b><span class="cut num"></span></button>
+  <div id="find" data-grab><label><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg><input type="search" placeholder="Search" aria-label="Search downloads"></label></div>
+  <button class="pill hot" id="new"><svg viewBox="0 0 24 24"><path d="M12 6v12M6 12h12"/></svg><span>New download</span></button>
+  <div class="win"><button class="icon" data-win="min" aria-label="Minimise"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button><button class="icon" data-win="max" aria-label="Maximise"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/></svg></button><button class="icon" data-win="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
+</header>
+<main>
+  <div class="page" id="downloads">
+    <section id="hero"><div id="who"><h2></h2><p id="note"></p><div class="big num"></div><p class="soft" id="rest"></p></div><canvas id="wall" aria-hidden="true"></canvas><div class="acts"></div><dl></dl></section>
+    <div id="bar"></div>
+    <div id="list" role="list" aria-label="Downloads"></div>
+    <section id="start" hidden>
+      <div class="stage"><canvas id="fall" aria-hidden="true"></canvas></div>
+      <div><h1>Paste a link to begin</h1><p class="soft">Files, videos, torrents and MEGA links. Or drop a link anywhere on this window.</p>
+        <form class="paste"><input placeholder="https://" aria-label="Link" autocomplete="off" spellcheck="false"><button class="pill hot">Download</button></form>
+        <div class="more"><button class="pill quiet" data-do="browser">Add the button to my browser</button><button class="pill quiet" data-do="grab">Find files on a web page</button></div></div>
+    </section>
+  </div>
+  <div class="page narrow" id="queues"></div>
+  <div class="page narrow" id="activity"></div>
+  <div class="page narrow" id="browser"></div>
+  <div class="page narrow" id="phone"></div>
+  <div class="page narrow" id="settings"></div>
+</main>
+<dialog id="add" aria-label="New download"></dialog>
+<dialog id="small"></dialog>
+<div id="menu" popover role="menu"></div>
+<div id="toast" role="status"></div>
+<div id="drop">Let go to download</div>
+<script>
+'use strict';
+// Names, links and notes come from websites: they are only ever put in as text, never as HTML.
+const $=(q,e=document)=>e.querySelector(q),$$=(q,e=document)=>[...e.querySelectorAll(q)];
+const el=(t,o={},...kids)=>{const e=Object.assign(document.createElement(t),o);e.append(...kids.filter(k=>k!=null&&k!==false));return e};
+const attr=(e,k,v)=>{v=String(v);if(e.getAttribute(k)!==v)e.setAttribute(k,v)},text=(e,v)=>{v=String(v??'');if(e.textContent!==v)e.textContent=v};
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+const send=(c,o={})=>window.ipc?window.ipc.postMessage(JSON.stringify({c,...o})):window.demo?.(c,o);
+const pic=n=>`<svg viewBox="0 0 24 24">${PIC[n]}</svg>`;
+const PIC={down:'<path d="M12 4v11M7.500 11 12 15.500 16.500 11M5 19.500h14"/>',queues:'<path d="M4 7h10M4 12h10M4 17h7M17 10v8M17 18l3-3"/>',activity:'<path d="M4 19v-5M9.300 19V9M14.700 19v-7M20 19V5"/>',browser:'<rect x="3.500" y="5" width="17" height="14" rx="3.500"/><path d="M3.500 9.500h17M7 7.300v0"/>',phone:'<rect x="7" y="3" width="10" height="18" rx="3"/><path d="M11 18h2"/>',settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3.500v2.500M12 18v2.500M3.500 12H6M18 12h2.500M6 6l1.800 1.800M16.200 16.200 18 18M18 6l-1.800 1.800M7.800 16.200 6 18"/>',
+play:'<path d="M9 6.500v11l8.500-5.500z" fill="currentColor"/>',pause:'<path d="M9 7v10M15 7v10" stroke-width="2.600"/>',retry:'<path d="M19 12a7 7 0 1 1-2.300-5.200M19 4v4h-4"/>',folder:'<path d="M4 8.500A2.500 2.500 0 0 1 6.500 6H10l2 2.500h5.500A2.500 2.500 0 0 1 20 11v5.500a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 16.500z"/>',open:'<path d="M13 5h6v6M19 5l-8 8M10 6H7.500A2.500 2.500 0 0 0 5 8.500v8A2.500 2.500 0 0 0 7.500 19h8a2.500 2.500 0 0 0 2.500-2.500V14"/>',dots:'<path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="2.800"/>',trash:'<path d="M5 7h14M10 4h4M7 7l.8 11a2 2 0 0 0 2 1.800h4.400a2 2 0 0 0 2-1.800L17 7"/>',link:'<path d="M10 14a4 4 0 0 0 5.700 0l2.600-2.600a4 4 0 0 0-5.700-5.700L11.500 6.800M14 10a4 4 0 0 0-5.700 0l-2.600 2.600a4 4 0 0 0 5.700 5.700l1.100-1.100"/>',check:'<path d="m6 12.500 4 4 8-9"/>',speed:'<path d="M5 17a8 8 0 1 1 14 0M12 14l3.500-4"/>',up:'<path d="m7 14 5-5 5 5"/>',next:'<path d="m10 7 5 5-5 5"/>',shield:'<path d="M12 4 5.500 6.500V12c0 4 2.800 6.600 6.500 8 3.700-1.400 6.500-4 6.500-8V6.500zM9.300 12l2 2 3.500-3.800"/>',flag:'<path d="M6 20V5h10l-1.500 3.500L16 12H6"/>',plus:'<path d="M12 6v12M6 12h12"/>',minus:'<path d="M6 12h12"/>',
+All:'<path d="M12 5v10M8 11.500l4 4 4-4M6 19h12"/>',Media:'<path d="M9.500 7.500v9l7-4.500z"/>',Documents:'<path d="M8 4.500h5.500L17 8v11.500H8zM10.500 12h4M10.500 15.500h4"/>',Programs:'<rect x="5" y="6" width="14" height="12" rx="3"/><path d="m9 10.500 2 1.700-2 1.700M13 14.500h2.500"/>',Archives:'<rect x="5" y="8.500" width="14" height="10.500" rx="2"/><path d="M4 5h16v3.500H4zM10 12h4"/>',Other:'<circle cx="12" cy="12" r="6.500"/><path d="M12 9v3.500l2 1.500"/>'};
+PIC.Other='<path d="M8 4.500h5.500L17 8v11.500H8z"/>';
+
+const KIND={All:'All downloads',Media:'Videos, music',Documents:'Documents',Programs:'Programs',Archives:'Zip files',Other:'Other'};
+const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)),mix=(a,b,k)=>a.map((v,i)=>v+(b[i]-v)*k),paintOf=(c,a=1)=>`rgba(${c.map(Math.round)},${a})`;
+const DEEP=rgb('#0d2478'),HOT=rgb('#2f6bff'),WARM=rgb('#a9ecff'),AMBER=rgb('#ffb454'),RED=rgb('#ff6f5b');
+const SPEEDS=[[0,'No limit'],[256,'256 KB/s'],[512,'512 KB/s'],[1024,'1 MB/s'],[2048,'2 MB/s'],[5120,'5 MB/s'],[10240,'10 MB/s']],PRIO=[[1,'High'],[0,'Normal'],[-1,'Low']],DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'],QUALITY=[['','Best'],['2160','4K'],['1080','1080p'],['720','720p'],['480','480p'],['audio','Sound only']];
+let S=null,page='downloads',kind='All',state=0,pick=null,ticked=new Set,words='';
+
+const size=n=>{if(n==null)return'';const u=['B','KB','MB','GB','TB'];let i=0;while(n>=999.5&&i<4){n/=1024;i++}return(i&&n<99.95?n.toFixed(1):Math.round(n))+' '+u[i]};
+const left=s=>s==null?'':s<60?`${Math.max(1,Math.round(s))} sec left`:s<3600?`${Math.round(s/60)} min left`:s<86400?`${Math.floor(s/3600)} h ${Math.round(s%3600/60)} min left`:'more than a day left';
+const share=j=>j.state==='Complete'?1:j.total?clamp(j.received/j.total,0,1):0,busy=j=>j.state==='Downloading'||j.state==='Pausing';
+const STATES=[['All',()=>true],['In progress',j=>j.state!=='Complete'],['Finished',j=>j.state==='Complete']];
+const shown=()=>S.downloads.filter(j=>(kind==='All'||j.kind===kind)&&STATES[state][1](j)&&(!words||(j.name+' '+j.host).toLowerCase().includes(words)));
+const chosen=()=>{const l=shown();return l.find(j=>j.id===pick)??l.find(busy)??l[0]??null};
+// The one button that fits a download now.
+const main=j=>({Downloading:['pause','Pause',{c:'pause',ids:[j.id]}],Pausing:['pause','Pausing...',null],Paused:['play','Continue',{c:'resume',ids:[j.id]}],Queued:['play','Start now',{c:'resume',ids:[j.id]}],Failed:['retry','Try again',{c:'resume',ids:[j.id]}],Complete:['open','Open',{c:'open',id:j.id}]})[j.state];
+const doIt=m=>{if(m){const{c,...o}=m;send(c,o)}};
+const btn=(cls,label,on,p)=>{const b=el('button',{className:cls,onclick:on,type:'button'});if(p)b.innerHTML=pic(p);if(label)b.append(el('span',{textContent:label}));return b};
+const ico=(p,label,on)=>{const b=btn('icon','',on,p);b.title=label;attr(b,'aria-label',label);return b};
+let toastEnd;const toast=t=>{text($('#toast'),t);$('#toast').classList.add('on');clearTimeout(toastEnd);toastEnd=setTimeout(()=>$('#toast').classList.remove('on'),3200)};
+const seg=(names,i,on,deep)=>{const s=el('div',{className:'seg'+(deep?' deep':'')});attr(s,'role','group');s.style.setProperty('--n',names.length);const set=k=>{s.style.setProperty('--i',k);[...s.children].forEach((b,n)=>attr(b,'aria-pressed',n===k))};names.forEach((n,k)=>s.append(el('button',{type:'button',textContent:n,onclick:()=>{set(k);on(k)}})));set(i);s.set=set;return s};
+const sw=(on,label,go)=>{const b=el('button',{className:'sw',type:'button',onclick:()=>{const v=b.getAttribute('aria-checked')!=='true';attr(b,'aria-checked',v);go(v)}});attr(b,'role','switch');attr(b,'aria-checked',on);attr(b,'aria-label',label);return b};
+const line=(title,note,...end)=>el('div',{className:'line'},el('div',{className:'words'},el('b',{textContent:title}),note?el('span',{className:'soft',textContent:note}):null),...end);
+
+// ---- moving around ----
+const NAV=[['queues','Queues','queues'],['activity','Activity','activity'],['browser','Browser','browser'],['phone','Phone','phone'],['settings','Settings','settings']];
+NAV.forEach(([id,n,p])=>{const b=el('button',{className:'item'+(id==='browser'?' low':id==='queues'?' gap':''),innerHTML:pic(p),title:n,onclick:()=>go(id)},el('span',{textContent:n}));b.dataset.id=id;$('nav').append(b)});
+Object.keys(KIND).forEach(k=>{const b=el('button',{className:'item kind',innerHTML:pic(k),title:KIND[k],onclick:()=>{kind=k;pick=null;go('downloads')}},el('span',{textContent:KIND[k]}),el('small'));b.dataset.k=k;$('nav [data-id=queues]').before(b)});
+function go(id){page=id;$$('.page').forEach(p=>p.classList.toggle('on',p.id===id));$$('nav button').forEach(b=>(b.dataset.id??(b.dataset.k===kind?'downloads':''))===id?attr(b,'aria-current','page'):b.removeAttribute('aria-current'));$('main').scrollTop=0;$('#find label').style.display=id==='downloads'?'':'none';if(S){PAGES[id]?.();draw()}}
+$$('.win button').forEach(b=>b.onclick=()=>send('win',{do:b.dataset.win}));
+$$('[data-grab]').forEach(e=>{e.addEventListener('pointerdown',v=>{if(v.target===e&&!v.button)send('win',{do:'drag'})});e.addEventListener('dblclick',v=>{if(v.target===e)send('win',{do:'max'})})});
+$('#new').onclick=()=>add();$('#find input').oninput=e=>{words=e.target.value.trim().toLowerCase();draw()};
+$('#start form').onsubmit=e=>{e.preventDefault();const i=$('#start input');if(i.value.trim()){add(i.value.trim());i.value=''}};
+$$('[data-do]').forEach(b=>b.onclick=()=>b.dataset.do==='browser'?go('browser'):grab());
+$('#pulse').onclick=()=>send(S.downloads.some(busy)?'pauseAll':'resumeAll');
+document.addEventListener('keydown',e=>{if(e.target.matches('input,textarea,select')||$('dialog[open]')){return}if((e.ctrlKey||e.metaKey)&&e.key==='f'){e.preventDefault();go('downloads');$('#find input').focus()}else if((e.ctrlKey||e.metaKey)&&e.key==='n'){e.preventDefault();add()}else if((e.ctrlKey||e.metaKey)&&e.key==='a'&&page==='downloads'){e.preventDefault();shown().forEach(j=>ticked.add(j.id));draw()}else if(e.key==='Delete'&&page==='downloads'){const ids=ticked.size?[...ticked]:chosen()?[chosen().id]:[];if(ids.length)remove(ids)}else if(e.key==='Escape'&&ticked.size){ticked.clear();draw()}});
+document.addEventListener('paste',e=>{if(e.target.matches('input,textarea'))return;const t=e.clipboardData.getData('text').trim();if(/^(https?:|magnet:)/i.test(t))add(t)});
+let overs=0;addEventListener('dragenter',e=>{e.preventDefault();overs++;document.body.classList.add('over')});addEventListener('dragleave',()=>{if(--overs<=0){overs=0;document.body.classList.remove('over')}});addEventListener('dragover',e=>e.preventDefault());addEventListener('drop',e=>{e.preventDefault();overs=0;document.body.classList.remove('over');const t=(e.dataTransfer.getData('text/uri-list')||e.dataTransfer.getData('text')).trim();if(/^(https?:|magnet:)/i.test(t))add(t)});
+addEventListener('contextmenu',e=>{if(!e.target.matches('input,textarea'))e.preventDefault()});
+
+// ---- Downloads ----
+const rows=new Map;
+function row(j){
+  const face=el('button',{className:'face',title:'Tick',onclick:e=>{e.stopPropagation();ticked.has(j.id)?ticked.delete(j.id):ticked.add(j.id);draw()}}),r=el('div',{className:'job'});face.insertAdjacentHTML('beforeend',pic(j.kind));face.append(el('span',{className:'tick',innerHTML:pic('check')}));attr(r,'role','listitem');
+  const acts=el('div',{className:'acts'}),now=el('div',{className:'now num'},el('b'),el('span',{className:'sub'}));
+  r.append(face,el('div',{className:'cut'},el('b',{className:'cut'}),el('div',{className:'sub cut num'})),el('div',{className:'cells'}),el('div',{className:'tail'},acts,now));
+  r.kind=null;r.acts='';
+  r.onclick=e=>{if(e.target.closest('.acts'))return;if(e.ctrlKey||e.metaKey){ticked.has(j.id)?ticked.delete(j.id):ticked.add(j.id)}pick=j.id;draw()};
+  r.ondblclick=e=>{const n=find(j.id);if(!e.target.closest('button')&&n?.state==='Complete')send('open',{id:j.id})};
+  r.oncontextmenu=e=>{e.preventDefault();pick=j.id;draw();menu(find(j.id),e.clientX,e.clientY)};return r}
+const find=id=>S.downloads.find(j=>j.id===id);
+function fill(r,j,on){
+  if(r.kind!==j.kind){r.kind=j.kind;$('.face>svg',r).outerHTML=pic(j.kind)}
+  r.classList.toggle('busy',busy(j));$('.cells',r).style.visibility=j.state==='Complete'?'hidden':'';r.classList.toggle('pick',on);r.classList.toggle('tick',ticked.has(j.id));attr($('.face',r),'aria-pressed',ticked.has(j.id));attr($('.face',r),'aria-label',`Tick ${j.name}`);r.style.setProperty('--p',share(j));
+  const[a,b]=$$('.cut .cut',r);text(a,j.name);attr(a,'title',j.name);const bad=j.state==='Failed'||j.scan==='bad';b.classList.toggle('err',bad);
+  text(b,bad?j.note||'Something went wrong':busy(j)?[j.total?`${size(j.received)} of ${size(j.total)}`:size(j.received),left(j.eta)||'Working out the time'].join(' · '):[j.host,j.total?size(j.total):'',j.state==='Complete'?j.when:''].filter(Boolean).join(' · '));
+  const[c,d]=$$('.now>*',r);text(c,busy(j)?size(j.speed)+'/s':j.state==='Complete'?'Done':{Paused:'Paused',Queued:'Waiting',Failed:'Stopped'}[j.state]);c.className=j.state==='Complete'?'good':bad?'err':j.state==='Paused'?'warn':'';
+  text(d,j.state==='Complete'?(j.scan==='clean'?'No virus found':j.scan==='busy'?'Checking...':''):j.total?Math.floor(share(j)*100)+'%':'');
+  if(r.acts!==j.state){r.acts=j.state;const m=main(j),x=$('.acts',r);x.replaceChildren(ico(m[0],m[1],()=>doIt(m[2])),...(j.state==='Complete'?[ico('folder','Show in folder',()=>send('folder',{id:j.id}))]:[]),ico('dots','More',e=>{const q=e.currentTarget.getBoundingClientRect();menu(find(j.id),q.right,q.bottom+4)}))}}
+let barFor='';
+function bar(){const n=ticked.size,key=n+'|'+state;if(key===barFor)return;barFor=key;const b=$('#bar');
+  if(n){const ids=()=>[...ticked],clear=()=>{ticked.clear();draw()};b.replaceChildren(el('div',{id:'picked'},el('b',{textContent:`${n} ticked`}),btn('pill','Continue',()=>{send('resume',{ids:ids()});clear()},'play'),btn('pill','Pause',()=>{send('pause',{ids:ids()});clear()},'pause'),btn('pill','Remove',()=>remove(ids()),'trash'),ico('dots','More for these',e=>{const q=e.currentTarget.getBoundingClientRect();many(ids(),q.left,q.bottom+4)})),el('div',{className:'end'},btn('pill quiet','Untick all',clear)));return}
+  b.replaceChildren(seg(STATES.map(s=>s[0]),state,i=>{state=i;barFor='';pick=null;draw()}),el('div',{className:'end'},btn('pill quiet','Clear finished',()=>{const f=S.downloads.filter(j=>j.state==='Complete').map(j=>j.id);f.length?ask('Clear the finished list?',`${f.length} finished ${f.length===1?'download leaves':'downloads leave'} this list. The files stay on your computer.`,'Clear',()=>send('remove',{ids:f,file:false})):toast('Nothing finished yet')})))}
+function listOf(l,c){for(const[id,r]of rows)if(!find(id)){r.remove();rows.delete(id)}
+  const box=$('#list');let at=0;const want=l.map(j=>{let r=rows.get(j.id);if(!r)rows.set(j.id,r=row(j));fill(r,j,j===c);return r});
+  if(!l.length){box.replaceChildren(el('div',{className:'none'},el('b',{textContent:words?'Nothing found':'Nothing here'}),el('span',{className:'soft',textContent:words?'Try another word.':'Downloads of this kind will show up here.'})));return}
+  $('.none',box)?.remove();want.forEach(r=>{if(box.children[at]!==r)box.insertBefore(r,box.children[at]??null);at++});while(box.children.length>at)box.lastChild.remove()}
+let factsFor='';
+function facts(j){
+  $('#hero').style.visibility=j?'':'hidden';if(!j)return;const say=$('#who .big'),pct=j.state!=='Complete'&&j.total;say.classList.toggle('word',!pct);
+  if(pct){const v=String(Math.floor(share(j)*100));if(say.firstChild?.nodeValue!==v||!$('small',say))say.replaceChildren(v,el('small',{textContent:'%'}))}else text(say,j.state==='Complete'?'Done':busy(j)?size(j.received):'Waiting');
+  text($('#who h2'),j.name);attr($('#who h2'),'title',j.name);const bad=j.state==='Failed'||j.scan==='bad',n=$('#note');n.hidden=!j.note;text(n,j.note);n.className=bad?'err':'soft';text($('#rest'),busy(j)?left(j.eta)||'Working out the time':j.state==='Complete'?`${size(j.total)}, ${j.when}`:{Paused:'Paused',Queued:'Waiting its turn',Failed:'Stopped'}[j.state]);
+  const live=j.parts.filter(p=>p.on).length,d=[busy(j)?['Speed',size(j.speed)+'/s']:['Size',j.total?size(j.total):'Not known yet'],busy(j)?['Arrived',j.total?`${size(j.received)} of ${size(j.total)}`:size(j.received)]:j.scan?['Virus check',{clean:'Nothing found',busy:'Checking...',bad:'Problem found'}[j.scan]]:['Added',j.when],busy(j)&&live>1?['At the same time',`${live} parts`]:j.limit?['Speed limit',size(j.limit*1024)+'/s']:['From',j.host],['Saved in',j.folder,1]];
+  $('#hero dl').replaceChildren(...d.map(([a,b,c])=>el('div',{className:c?'long':''},el('dt',{textContent:a}),el('dd',{className:'cut num',textContent:b,title:b}))));
+  const key=j.id+j.state;if(key!==factsFor){factsFor=key;const m=main(j),first=btn('pill hot',m[1],()=>doIt(m[2]),m[0]);first.disabled=!m[2];$('#hero .acts').replaceChildren(first,...(j.state==='Complete'?[ico('folder','Show in folder',()=>send('folder',{id:j.id}))]:[]),ico('dots','More',e=>{const q=e.currentTarget.getBoundingClientRect();menu(find(j.id),q.left,q.bottom+4)}))}}
+// ---- menus ----
+function popup(list,x,y){const m=$('#menu');m.replaceChildren(...list.filter(Boolean).map(i=>{if(i==='-')return el('hr');const[p,n,on,mark,bad]=i,b=btn(bad?'bad':'',n,e=>{e.stopPropagation();if(on.length===0||!on.stays)m.hidePopover();on()},p||'minus');if(!p)$('svg',b).style.visibility='hidden';if(mark)b.insertAdjacentHTML('beforeend',`<span class="chosen">${pic('check')}</span>`);attr(b,'role','menuitem');return b}));m.showPopover();const r=m.getBoundingClientRect();m.style.left=clamp(x+r.width>innerWidth-8?x-r.width:x,8,innerWidth-r.width-8)+'px';m.style.top=clamp(y,8,innerHeight-r.height-8)+'px'}
+const stay=f=>{f.stays=true;return f};
+function menu(j,x,y){if(!j)return;if(ticked.size>1&&ticked.has(j.id))return many([...ticked],x,y);const m=main(j),done=j.state==='Complete',wait=j.state==='Queued';
+  popup([m[2]&&[m[0],m[1],()=>doIt(m[2])],done&&['folder','Show in folder',()=>send('folder',{id:j.id})],j.retrying&&['pause','Stop trying again',()=>send('pause',{ids:[j.id]})],wait&&['up','Move up',()=>send('move',{id:j.id,up:true})],wait&&['next','Move down',()=>send('move',{id:j.id,up:false})],'-',
+  !done&&['speed','Speed limit',stay(()=>popup(SPEEDS.map(([v,n])=>['',n,()=>send('limit',{ids:[j.id],kib:v}),j.limit===v]),x,y))],!done&&['flag','Priority',stay(()=>popup(PRIO.map(([v,n])=>['',n,()=>send('priority',{ids:[j.id],v}),j.priority===v]),x,y))],!busy(j)&&!done&&S.queues.length>1&&['queues','Move to queue',stay(()=>popup(S.queues.map(q=>['',q.name,()=>send('queue',{ids:[j.id],queue:q.id}),q.id===j.queue]),x,y))],
+  done&&['shield','Compare checksum',()=>checksum(j)],['link','Copy link',()=>{send('copy',{text:j.url});toast('Link copied')}],done&&['link','Copy file path',()=>{send('copy',{text:j.file});toast('Path copied')}],['Complete','Failed','Paused'].includes(j.state)&&['retry','Download again',()=>ask('Download it again?','It starts from the beginning.','Download again',()=>send('again',{id:j.id}))],!busy(j)&&'-',!busy(j)&&['trash','Remove',()=>remove([j.id]),0,1]],x,y)}
+function many(ids,x,y){popup([['speed','Speed limit',stay(()=>popup(SPEEDS.map(([v,n])=>['',n,()=>send('limit',{ids,kib:v})]),x,y))],['flag','Priority',stay(()=>popup(PRIO.map(([v,n])=>['',n,()=>send('priority',{ids,v})]),x,y))],S.queues.length>1&&['queues','Move to queue',stay(()=>popup(S.queues.map(q=>['',q.name,()=>send('queue',{ids,queue:q.id})]),x,y))]],x,y)}
+
+// ---- small questions ----
+function ask(title,body,yes,on,extra){const d=$('#small'),f=el('form',{method:'dialog',onsubmit:()=>{on()}},el('h2',{textContent:title}),body?el('p',{className:'soft',textContent:body}):null,extra||null,el('div',{className:'foot'},btn('pill quiet','Cancel',()=>d.close()),el('button',{className:'pill hot',textContent:yes})));d.replaceChildren(f);d.showModal()}
+function remove(ids){ids=ids.filter(i=>find(i)&&!busy(find(i)));if(!ids.length)return toast('Pause it first, then remove it');let file=false;const one=ids.length===1?find(ids[0]).name:`${ids.length} downloads`,has=ids.some(i=>find(i).file);ask('Remove from the list?',one,'Remove',()=>{send('remove',{ids,file});ticked.clear();draw()},has?line('Delete the file too','It is gone for good.',sw(false,'Delete the file too',v=>file=v)):null)}
+function checksum(j){const i=el('input',{className:'field',placeholder:'Paste the checksum from the website',spellcheck:false});ask('Compare checksum','A checksum is a fingerprint of a file. If it matches the one on the website, the file is complete and unchanged.','Compare',()=>send('checksum',{id:j.id,text:i.value.trim()}),i)}
+function grab(){const i=el('input',{className:'field',placeholder:'https://example.com/gallery',spellcheck:false});let depth=0;ask('Find files on a web page','ByteBoost looks through the page and lists what you can download.','Look',()=>send('grab',{url:i.value.trim(),depth}),el('div',{},i,el('div',{style:'margin-top:10px'},seg(['This page','Links too','2 steps deep'],0,k=>depth=k,true))))}
+
+// ---- New download ----
+const VIDEO=[[/youtu\.?be/,'YouTube'],[/instagram\./,'Instagram'],[/tiktok\./,'TikTok'],[/pinterest\.|pin\.it/,'Pinterest'],[/vimeo\./,'Vimeo'],[/facebook\.|fb\.watch/,'Facebook'],[/(^|\.)x\.com|twitter\./,'X'],[/twitch\./,'Twitch'],[/reddit\.|redd\.it/,'Reddit'],[/soundcloud\./,'SoundCloud']];
+// Only for the preview in the form. The engine decides what a link is.
+const KINDS=[['Documents',/\.(pdf|txt|docx?|xlsx?|csv|pptx?|epub)$/i],['Media',/\.(mp3|mp4|m4a|mkv|wav|flac|webm|mov|png|jpe?g|webp|gif)$/i],['Archives',/\.(zip|7z|rar|gz|tar|xz|bz2)$/i],['Programs',/\.(exe|msi|apk|iso|msix|dmg|deb)$/i]];
+function look(t){const l=t.split('\n').map(v=>v.trim()).filter(Boolean);if(!l.length)return null;if(l.length>1)return['All',`${l.length} links`,'Each one becomes its own download',false,l.length];
+  const u=l[0];if(/^magnet:/i.test(u)||/\.torrent(\?|$)/i.test(u))return['Other','Torrent','Downloads with aria2',false,1];if(/\[\d+-\d+\]/.test(u)){const[,a,b]=u.match(/\[(\d+)-(\d+)\]/),n=Math.abs(b-a)+1;return['All',`${n} files`,'From the pattern in your link',false,n]}
+  let q;try{q=new URL(u)}catch{return['Other','This is not a full link yet','It should start with https://',false,0]}if(!/^https?:$/.test(q.protocol))return['Other','ByteBoost cannot open this kind of link','Use https, magnet or torrent links',false,0];
+  const v=VIDEO.find(x=>x[0].test(q.hostname));if(v)return['Media',`${v[1]} video`,q.hostname.replace(/^www\./,''),true,1];if(/(^|\.)mega\.(nz|co\.nz)$/.test(q.hostname))return['Archives','MEGA file','Opened on your computer with the key in the link',false,1];
+  let n=q.pathname.split('/').pop();try{n=decodeURIComponent(n)}catch{}return[KINDS.find(k=>k[1].test(n))?.[0]??'Other',n||q.hostname,q.hostname.replace(/^www\./,''),false,1]}
+function add(links=''){
+  const d=$('#add'),o={quality:'',folder:S.settings.folder,queue:S.queues[0].id,start:true,priority:0,limit:0};if($('#small').open)$('#small').close();
+  const box=el('textarea',{className:'field',rows:3,value:links,placeholder:'Paste a link here. More than one? Put each on its own line.',spellcheck:false}),seen=el('div',{id:'seen'},el('i',{className:'glass'}),el('div',{className:'cut'},el('b',{className:'cut'}),el('span',{className:'soft cut',style:'display:block'})));
+  const folder=el('input',{className:'field',value:o.folder,spellcheck:false,oninput:e=>o.folder=e.target.value}),q=el('div',{className:'ask'},el('span',{textContent:'Quality'}),seg(QUALITY.map(v=>v[1]),0,i=>o.quality=QUALITY[i][0],true));
+  const rename=el('input',{className:'field',placeholder:'Keep the name from the link'}),field=(k,p,area)=>el(area?'textarea':'input',{className:'field',rows:2,placeholder:p,spellcheck:false,oninput:e=>o[k]=e.target.value});rename.oninput=e=>o.name=e.target.value;
+  const pickOf=(list,v,on)=>{const s=el('select',{onchange:()=>on(s.value)},...list.map(([a,n])=>el('option',{value:a,textContent:n})));s.value=v;return s};
+  const extra=el('div',{className:'ask',hidden:true},el('span',{textContent:'File name'}),rename,el('span',{textContent:'Queue'}),pickOf(S.queues.map(x=>[x.id,x.name]),o.queue,v=>o.queue=+v),el('span',{textContent:'Priority'}),seg(PRIO.map(p=>p[1]),1,i=>o.priority=PRIO[i][0],true),el('span',{textContent:'Speed limit'}),pickOf(SPEEDS,0,v=>o.limit=+v),el('span',{textContent:'Parts at once'}),pickOf([[0,`Usual (${S.settings.connections})`],...[1,2,4,8,16,32].map(n=>[n,n])],0,v=>o.connections=+v),el('span',{textContent:'Other links'}),field('mirrors','Links to the same file on other sites, one per line',1),el('span',{textContent:'Browser name'}),field('agent','Use the usual one'),el('span',{textContent:'Came from page'}),field('referer','https://example.com/page'),el('span',{textContent:'Cookie'}),field('cookie','name=value; other=value'),el('span',{textContent:'Extra headers'}),field('headers','Name: value, one per line',1));
+  const more=btn('pill quiet','More options',()=>{extra.hidden=!extra.hidden;attr(more,'aria-expanded',!extra.hidden)},'next');more.id='more';attr(more,'aria-expanded',false);
+  const yes=el('button',{className:'pill hot',textContent:'Download'}),later=btn('pill quiet','Add for later',()=>{o.start=false;go2()}),bad=el('p',{className:'err',id:'bad',style:'margin-top:12px',hidden:true});
+  const see=()=>{const l=look(box.value);seen.style.display=l?'':'none';q.style.display=l?.[3]?'':'none';yes.disabled=later.disabled=!l||!l[4];rename.disabled=(l?.[4]??1)>1;yes.textContent=l?.[4]>1?`Download ${l[4]}`:'Download';if(l){$('.glass',seen).innerHTML=pic(l[0]);text($('b',seen),l[1]);text($('.soft',seen),l[2])}};
+  const go2=()=>{send('add',{links:box.value,...o});d.close();go('downloads')};box.oninput=see;box.onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||!box.value.includes('\n'))&&!e.shiftKey){e.preventDefault();if(!yes.disabled)f.requestSubmit()}};
+  const f=el('form',{method:'dialog',onsubmit:e=>{e.preventDefault();if(!yes.disabled)go2()}},el('h2',{textContent:'New download'}),box,seen,q,el('div',{className:'ask'},el('span',{textContent:'Save in'}),el('div',{className:'row'},folder,btn('pill','Change',()=>send('browse'),'folder'))),more,extra,bad,el('div',{className:'foot'},btn('pill quiet','Cancel',()=>d.close()),later,yes));
+  d.folder=folder;d.setFolder=v=>{folder.value=o.folder=v};d.replaceChildren(f);see();if(!d.open)d.showModal();box.focus();if(!links)send('clipboard')}
+
+// ---- the other pages ----
+const set=o=>{Object.assign(S.settings,o);send('set',{s:o})};
+const count=(k,min,max,step=1,unit='',zero)=>{const b=el('b',{className:'num'}),show=()=>text(b,S.settings[k]===0&&zero?zero:S.settings[k]+unit),mv=d=>{set({[k]:clamp(S.settings[k]+d,min,max)});show()};show();return el('div',{className:'step2'},ico('minus','Less',()=>mv(-step)),b,ico('plus','More',()=>mv(step)))};
+const plan=q=>!q.schedule.enabled?'':`${q.schedule.days===127?'Every day':DAYS.filter((_,i)=>q.schedule.days>>i&1).join(', ')} at ${q.schedule.start}${q.schedule.stop?`, until ${q.schedule.end}`:''}`;
+const dayRow=(v,on)=>{const d=el('div',{className:'days'});DAYS.forEach((n,i)=>{const b=el('button',{type:'button',textContent:n,onclick:()=>{v^=1<<i;attr(b,'aria-pressed',!!(v>>i&1));on(v)}});attr(b,'aria-pressed',!!(v>>i&1));d.append(b)});return d};
+const time=(v,on)=>el('input',{className:'field time num',type:'text',value:v,maxLength:5,onchange:e=>/^([01]?\d|2[0-3]):[0-5]\d$/.test(e.target.value)?on(e.target.value):(e.target.value=v)});
+function schedule(q){const c={...q.schedule},body=el('div',{style:'display:grid;gap:14px'},dayRow(c.days,v=>c.days=v),el('div',{className:'row',style:'display:flex;align-items:center;gap:10px'},el('span',{className:'soft',textContent:'Start at'}),time(c.start,v=>c.start=v),el('span',{className:'soft',textContent:'Stop at'}),time(c.end,v=>c.end=v),sw(c.stop,'Stop by itself',v=>c.stop=v)));ask(`When should "${q.name}" run?`,'ByteBoost must be open then.','Save',()=>send('schedule',{queue:q.id,schedule:{...c,enabled:c.days>0}}),body)}
+const PAGES={
+  queues(){const l=S.queues.map(q=>{const w=S.downloads.filter(j=>j.queue===q.id&&j.state==='Queued').length,lamp=el('i',{className:'lamp'+(q.running?' on':'')}),r=line(q.name,[w?`${w} waiting`:'Nothing waiting',plan(q)||'No set times'].join(' · '),btn('pill quiet',plan(q)?'Change times':'Set times',()=>schedule(q)),btn(q.running?'pill':'pill hot',q.running?'Stop':'Start',()=>send('run',{queue:q.id,on:!q.running})));r.prepend(lamp);return r});
+    $('#queues').replaceChildren(el('div',{className:'head'},el('div',{},el('h1',{textContent:'Queues'}),el('p',{className:'soft',textContent:'A queue downloads its files one after another. Give it times, for example at night.'})),btn('pill','New queue',()=>{const i=el('input',{className:'field',placeholder:'For example: Night',maxLength:40});ask('New queue','','Make it',()=>i.value.trim()&&send('newQueue',{name:i.value.trim()}),i)},'plus')),el('div',{className:'group'},...l))},
+  activity(){const w=S.week,top=Math.max(1,...w.map(d=>d[1]));$('#activity').replaceChildren(el('h1',{textContent:'Activity'}),el('p',{className:'soft',textContent:'What you downloaded, and what happened.'}),el('div',{className:'tile',id:'week'},el('div',{},el('span',{className:'big num',textContent:size(w.reduce((a,d)=>a+d[1],0))}),el('span',{className:'soft',textContent:'in 7 days'})),el('div',{id:'bars'},...w.map(([n,v])=>{const s=el('s',{title:size(v)||'Nothing'});s.style.height=Math.max(4,v/top*100)+'%';return el('div',{},s,el('span',{textContent:n}))}))),el('h3',{textContent:'Lately'}),el('div',{className:'group'},...(S.events.length?S.events.map(e=>{const r=line(e.name,`${e.message} · ${e.when}`,find(e.task)?btn('pill quiet','Show',()=>{kind='All';state=0;barFor='';pick=e.task;go('downloads')}):null);r.prepend(el('i',{className:'step',style:`background:color-mix(in oklab,var(--${e.ok?'good':'err'}) 22%,transparent);color:var(--${e.ok?'good':'err'})`,innerHTML:pic(e.ok?'check':'retry')}));return r}):[line('Nothing yet','Finished and stopped downloads show up here.')])))},
+  browser(){const b=S.browsers[Math.min(S.browser??0,S.browsers.length-1)],P=$('#browser');P.replaceChildren(el('h1',{textContent:'Browser button'}),el('p',{className:'soft',textContent:'Puts a small download button on videos, and sends downloads from your browser to ByteBoost.'}));
+    if(!b){P.append(el('div',{className:'group'},line('No browser found','ByteBoost looks for Chrome, Edge, Brave, Opera and Vivaldi.')));return}
+    if(S.browsers.length>1)P.append(el('div',{style:'justify-self:start;padding:0 0 4px 18px'},seg(S.browsers.map(x=>x.name),S.browser??0,i=>{S.browser=i;PAGES.browser()})));
+    const st=line(b.added?`Ready in ${b.name}`:`Not in ${b.name} yet`,b.added?'If you removed it, do these steps again.':'Five short steps, only once. This line turns green by itself.');st.prepend(el('i',{className:'lamp'+(b.added?' on':'')}));
+    const step=(n,t,note,...x)=>{const r=line(t,note,...x);r.prepend(el('i',{className:'step',textContent:n}));return r},copy=(t,w)=>btn('pill','Copy',()=>{send('copy',{text:t});toast(w)});
+    P.append(el('div',{className:'group'},st,step(1,`Open ${b.name}`,'',btn('pill hot',`Open ${b.name}`,()=>send('openBrowser',{name:b.name}))),step(2,'Paste this in the address bar and press Enter',b.page,copy(b.page,'Address copied')),step(3,'Turn on "Developer mode"',b.name==='Edge'?'The switch is on the left.':'The switch is at the top right.'),step(4,'Click "Load unpacked"',''),step(5,'Choose this folder',S.extension,copy(S.extension,'Folder copied'))),el('h3',{textContent:'When you download in the browser'}),el('div',{className:'group'},line('Ask me first','Shows a small window with the file name and folder, before it starts.',sw(S.settings.browser_dialog,'Ask me first',v=>set({browser_dialog:v})))))},
+  phone(){const p=S.phone,P=$('#phone');P.replaceChildren(el('h1',{textContent:'Phone'}),el('p',{className:'soft',textContent:'Send links from your phone and watch your downloads from the sofa.'}),el('div',{className:'group'},line('Let my phone connect','Only works on your own Wi-Fi.',sw(S.settings.remote_enabled,'Let my phone connect',v=>{set({remote_enabled:v});p.on=v;PAGES.phone()})),...(S.settings.remote_enabled?[(r=>{r.prepend(el('i',{className:'step',textContent:'1'}));return r})(line('Open this address on your phone',p.address,btn('pill','Copy',()=>{send('copy',{text:p.address});toast('Address copied')}))),(r=>{r.prepend(el('i',{className:'step',textContent:'2'}));return r})(line('Type this code there',p.code?'Works once, for 10 minutes.':'You need a code only the first time.',p.code?el('span',{id:'code',className:'num big',textContent:p.code.replace(/(...)(...)/,'$1 $2')}):btn('pill hot','Show a code',()=>send('code'))))]:[])));
+    if(p.paired.length)P.append(el('h3',{textContent:'Connected phones'}),el('div',{className:'group'},...p.paired.map(x=>line(x.name,x.when,btn('pill quiet','Remove',()=>send('unpair',{key:x.key}))))))},
+  settings(){const s=S.settings,P=$('#settings'),T=(k,t,n)=>line(t,n,sw(s[k],t,v=>set({[k]:v}))),G=(t,...l)=>[el('h3',{textContent:t}),el('div',{className:'group'},...l.filter(Boolean))],F=(k,p)=>el('input',{className:'field',value:s[k],placeholder:p,spellcheck:false,onchange:e=>set({[k]:e.target.value.trim()})}),wide=(t,n,...x)=>{const r=el('div',{className:'line col'},el('div',{className:'words'},el('b',{textContent:t}),n?el('span',{className:'soft',textContent:n}):null),el('div',{className:'row'},...x));return r};
+    const themes=['dark','light','system'],ls=s.limit_schedule,slow=v=>set({limit_schedule:{...S.settings.limit_schedule,...v}});const limit=el('select',{onchange:e=>set({limit_kib:+e.target.value})},...SPEEDS.map(([v,n])=>el('option',{value:v,textContent:n})),...(SPEEDS.some(x=>x[0]===s.limit_kib)?[]:[el('option',{value:s.limit_kib,textContent:size(s.limit_kib*1024)+'/s'})]));limit.value=s.limit_kib;
+    const slowTo=el('select',{onchange:e=>slow({limit_kib:+e.target.value})},...SPEEDS.slice(1).map(([v,n])=>el('option',{value:v,textContent:n})));slowTo.value=ls.limit_kib;
+    P.replaceChildren(el('h1',{textContent:'Settings'}),el('p',{className:'soft',textContent:'Changes are saved by themselves.'}),
+      ...G('Everyday',line('Save downloads in',s.folder,btn('pill quiet','Open',()=>send('openFolder')),btn('pill','Change',()=>send('browseMain'))),line('Look','',seg(['Dark','Light','Like my PC'],Math.max(0,themes.indexOf(s.theme)),i=>{set({theme:themes[i]});theme()},true)),T('notify','Tell me when a download ends','A small message in the corner of your screen.'),T('notify_sound','Play a sound with it',''),S.os==='windows'&&T('close_to_tray','Keep working after I close the window','ByteBoost stays by the clock, so downloads go on.'),T('clipboard','Fill in the link I copied','When you click New download.'),T('scan_downloads','Check finished files for viruses',S.os==='windows'?'With Windows Defender.':'With ClamAV, if it is installed.')),
+      ...G('Speed',line('Downloads at the same time','More is not always faster.',count('simultaneous',1,12)),line('Speed limit','Leaves room for films and calls.',limit),line('Slower at set times','',sw(ls.enabled,'Slower at set times',v=>{slow({enabled:v});PAGES.settings()})),ls.enabled&&wide('When, and how fast','',dayRow(ls.days,v=>slow({days:v})),time(ls.start,v=>slow({start:v})),el('span',{className:'soft',textContent:'to'}),time(ls.end,v=>slow({end:v})),slowTo)),
+      ...G('Videos and torrents',(r=>{r.prepend(el('i',{className:'lamp'+(S.tools.video?' on':'')}));return r})(line('Videos',S.tools.videoText)),(r=>{r.prepend(el('i',{className:'lamp'+(S.tools.torrent?' on':'')}));return r})(line('Torrents',S.tools.torrentText))),
+      ...G('For experts',line('Parts per file','A file arrives in this many pieces at once.',count('connections',1,32)),line('Tries before giving up','',count('max_tries',1,20)),line('Wait between tries','',count('retry_wait_secs',0,3600,5,' sec')),line('Wait for a server to answer','',count('connect_timeout_secs',2,300,5,' sec')),line('Wait for data','',count('read_timeout_secs',2,600,5,' sec')),wide('Proxy','A computer in between, used by some offices. Leave it empty if you are not sure.',F('proxy','http://127.0.0.1:8080')),wide('Name sent to websites','Some sites only answer to a browser name.',F('user_agent','ByteBoost'))),
+      ...G('About',T('auto_update','Update by itself','Never in the middle of a download.'),line(`ByteBoost ${S.version}`,S.update||'Free and open source.',btn('pill quiet',"What's new",()=>send('web',{page:'releases'})),btn('pill','Look for updates',()=>send('update'))),line('Something wrong?','Tell the makers on GitHub.',btn('pill quiet','Report it',()=>send('web',{page:'issues'})))))}};
+
+// ---- pictures ----
+const GRAIN=(()=>{const c=el('canvas',{width:180,height:180}),g=c.getContext('2d'),d=g.createImageData(180,180);for(let i=0;i<d.data.length;i+=4){const v=Math.random()*255;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}g.putImageData(d,0,0);return c})();
+document.documentElement.style.setProperty('--grain',`url(${GRAIN.toDataURL()})`);
+const paint=c=>{const r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;if(!w||!h)return null;if(c.width!==(w*r|0)||c.height!==(h*r|0)){c.width=w*r|0;c.height=h*r|0}const g=c.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return[g,w,h]};
+// The wall: the file from its first byte to its last, column by column. Every part lights its own stretch, so many
+// places grow at once. The newest blocks are the brightest and cool down to blue.
+const SIDE=11,GAP=4,noise=i=>{const v=Math.sin(i*127.1)*43758.5453;return v-Math.floor(v)};
+const halo=(g,x,y,q,c,a)=>{const l=g.createRadialGradient(x,y,0,x,y,q);l.addColorStop(0,paintOf(c,a));l.addColorStop(1,paintOf(c,0));g.fillStyle=l;g.fillRect(x-q,y-q,2*q,2*q)};
+const grid=(w,h)=>{const s=SIDE+GAP,cols=Math.floor((w+GAP)/s),rows=Math.max(3,Math.floor((h+GAP)/s));return{s,cols,rows,ox:(w-cols*s+GAP)/2,oy:(h-rows*s+GAP)/2,n:cols*rows}};
+const speck=(g,w,h)=>{g.save();g.globalCompositeOperation='source-atop';g.globalAlpha=.11;g.fillStyle=g.createPattern(GRAIN,'repeat');g.fillRect(0,0,w,h);g.restore()};
+function wall(g,w,h,j,parts,t){
+  const{s,cols,rows,ox,oy,n}=grid(w,h),m=parts.length,run=busy(j),bright=document.documentElement.classList.contains('light'),empty=bright?'rgba(20,30,70,.09)':'rgba(255,255,255,.07)',tone=j.state==='Paused'?AMBER:j.state==='Failed'?RED:WARM;
+  if(!bright)parts.forEach((q,i)=>{if(q.on&&q.at<1){const c=(i+q.at)/m*cols;halo(g,ox+c*s,h/2,h*.7,HOT,.26)}});
+  for(let k=0;k<n;k++){const c=k/rows|0,r=k%rows,x=ox+c*s,y=oy+r*s,i=Math.min(m-1,k*m/n|0),q=parts[i],edge=(i+q.at)*n/m,d=edge-k;g.beginPath();g.roundRect(x,y,SIDE,SIDE,3);
+    if(d<=0){g.fillStyle=empty;g.fill();continue}
+    const age=Math.exp(-d/(rows*1.5)),base=mix(HOT,DEEP,.08+.5*(r/rows)+.26*noise(k)),v=run?age*(q.on?1:0):d<rows?.8:0,sheen=j.state==='Complete'||run?Math.max(0,1-Math.abs((c+r*.6)-((t*9)%(cols+40)-20))/4)*.3:0;
+    g.fillStyle=paintOf(mix(base,tone,Math.min(1,v*(.75+.25*Math.sin(t*5+k*1.7))+sheen)),(run||j.state==='Complete'?1:.62)*Math.min(1,d+.25));g.fill()}
+  speck(g,w,h)}
+// With nothing to do, the blocks fall as an arrow.
+function fall(g,w,h,t){const{s,cols,rows,ox,oy}=grid(w,h),mid=(cols-1)/2,R=Math.min(rows*.34,13),cy=rows/2-.5,bright=document.documentElement.classList.contains('light');if(!bright)halo(g,w/2,h/2,Math.min(h/2,240),HOT,.34);
+  for(let c=0;c<cols;c++)for(let r=0;r<rows;r++){const u=Math.abs(c-mid),v=r-cy,stem=u<=R*.24&&v>=-R&&v<=0,tip=v>0&&v<=R&&u<=(R-v)*.95,far=Math.hypot(u*1.05,v)/(rows*.72);if(far>1&&!stem&&!tip)continue;g.beginPath();g.roundRect(ox+c*s,oy+r*s,SIDE,SIDE,3);
+    if(stem||tip){const p=((r/rows*1.4-t*.42+noise(c)*.1)%1+1)%1,k=Math.pow(p,5);g.fillStyle=paintOf(mix(mix(DEEP,HOT,.45+.55*((v+R)/(2*R))),WARM,k*.95))}else g.fillStyle=bright?`rgba(20,30,70,${.09*(1-far)})`:`rgba(255,255,255,${.085*(1-far)})`;g.fill()}
+  speck(g,w,h)}
+let shownId=null,running=false,partNow=[],last=0;
+function frame(ms){running=false;if(!S||document.hidden||page!=='downloads')return;const calm=matchMedia('(prefers-reduced-motion:reduce)').matches,t=calm?0:ms/1000;
+  // 30 pictures a second are enough here and keep the computer cool.
+  if(ms-last<30&&!calm){again();return}last=ms;
+  if(!S.downloads.length){const x=paint($('#fall'));if(x){fall(...x,t);if(!calm)again()}return}
+  const j=chosen();if(!j)return;const want=j.parts.length?j.parts:[{at:share(j),on:busy(j)}];if(j.id!==shownId||partNow.length!==want.length){shownId=j.id;partNow=want.map(q=>({at:q.at*.7,on:q.on}))}
+  let more=0;partNow=want.map((q,i)=>{const d=q.at-partNow[i].at;more=Math.max(more,Math.abs(d));return{on:q.on,at:partNow[i].at+d*.16}});const x=paint($('#wall'));if(x)wall(...x,j,partNow,t);
+  if(more>.0008||busy(j)&&!calm)again()}
+const again=()=>{if(!running){running=true;requestAnimationFrame(frame)}};
+addEventListener('resize',again);document.addEventListener('visibilitychange',again);
+const dusk=matchMedia('(prefers-color-scheme:light)'),theme=()=>{document.documentElement.classList.toggle('light',S.settings.theme==='light'||S.settings.theme==='system'&&dusk.matches);again()};dusk.addEventListener('change',()=>S&&theme());
+
+function draw(){if(!S)return;const none=!S.downloads.length;$('#hero').hidden=$('#bar').hidden=$('#list').hidden=none;$('#find label').style.display=none||page!=='downloads'?'none':'';$('#start').hidden=!none;for(const i of ticked)if(!find(i))ticked.delete(i);
+  const run=S.downloads.filter(busy),rest=S.downloads.filter(j=>j.state==='Paused'||j.state==='Queued').length,p=$('#pulse');p.classList.toggle('on',!!run.length);const w=run.length?'pause':rest?'play':'check';if(p.on!==w){p.on=w;$('.orb',p).innerHTML=pic(w)}p.disabled=!run.length&&!rest;text($('b',p),run.length?size(S.speed)+'/s':rest?'Paused':'All done');text($('span',p),run.length?`${run.length} ${run.length===1?'download':'downloads'}`:rest?`Continue ${rest}`:'');p.style.display=none?'none':'';p.title=run.length?'Pause everything':rest?'Continue everything':'';
+  $$('.kind').forEach(b=>{const k=b.dataset.k,n=k==='All'?S.downloads.length:S.downloads.filter(j=>j.kind===k).length;b.style.display=n||k==='All'||k===kind?'':'none';text($('small',b),n||'')});
+  const j=none?null:chosen();if(!none&&page==='downloads'){bar();listOf(shown(),j);facts(j)}again()}
+
+// ---- news from the app ----
+window.state=n=>{const first=!S,old=S;S=n;if(old){S.browser=old.browser}theme();if(!document.activeElement?.matches('main input,main select')&&['queues','activity','browser','phone'].includes(page)&&JSON.stringify([n.queues,n.events,n.browsers,n.phone,n.week])!==JSON.stringify([old?.queues,old?.events,old?.browsers,old?.phone,old?.week]))PAGES[page]();draw()};
+window.say=toast;window.folderPicked=f=>$('#add').open?$('#add').setFolder(f):(set({folder:f}),PAGES.settings());window.clipboardHas=t=>{const b=$('#add textarea');if(b&&!b.value&&$('#add').open){b.value=t;b.oninput();b.select()}};
+go('downloads');send('ready');
+</script>
+<script src="preview.js"></script>
+</body>
+</html>

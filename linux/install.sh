@@ -20,7 +20,7 @@ fi
 mkdir -p "$bin" "$apps" "$icons" "$lib"
 install -m 755 "$here/byteboost" "$bin/byteboost"
 install -m 644 "$here/byteboost.png" "$icons/byteboost.png"
-# ByteBoost looks for the extension here (extension_folder in native/src/ui.rs).
+# ByteBoost looks for the extension here (extension_folder in native/src/app.rs).
 rm -rf "$lib/extension"
 cp -R "$here/extension" "$lib/extension"
 sed "s|@EXEC@|$bin/byteboost|" "$here/byteboost.desktop" > "$apps/byteboost.desktop"

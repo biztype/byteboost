@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.6"
+  #define AppVersion "2.0.0"
 #endif
 
 [Setup]
@@ -17,6 +17,8 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
+; Makes Windows drop its saved copy of the old icon.
+ChangesAssociations=yes
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayName=ByteBoost

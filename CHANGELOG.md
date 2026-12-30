@@ -3,6 +3,27 @@
 Notable changes in each ByteBoost version. Downloads are on the
 [releases page](https://github.com/biztype/byteboost/releases).
 
+## 2.0.0
+
+### Changed
+
+- A completely new look. A download is a wall of blocks that light up as each part arrives, and one
+  big button does what fits now: pause, continue, open.
+- Every file shows the icon your computer has for its type (Word, PDF, zip...). Types without one get
+  a coloured sheet with the type on it.
+- One blue everywhere, the same in the dark and the light look: solid for the main button and what is on,
+  soft for what is chosen.
+- The logo has the new look too: the same B and blue, with light, depth and fine grain.
+- The words are simpler, and every setting says what it is for.
+- Closing the window to the clock now frees nearly all memory.
+- Linux needs WebKitGTK 4.1 for the window (`libwebkit2gtk-4.1-0`).
+
+### Fixed
+
+- Websites that allow only a few connections at once ("too many requests") no longer make a download
+  fail. The parts take turns.
+- A damaged proxy address is refused when you type it.
+
 ## 1.0.6
 
 ### Fixed

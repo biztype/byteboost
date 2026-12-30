@@ -20,8 +20,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const FILES: [Kind; 7] = [Kind::Video, Kind::Audio, Kind::Image, Kind::Document, Kind::Archive, Kind::Program, Kind::Other];
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Image => "Images",

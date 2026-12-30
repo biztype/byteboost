@@ -7,6 +7,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Sender};
+use std::sync::OnceLock;
 use std::thread::JoinHandle;
 
 /// What the person chose on the tray icon.
@@ -18,36 +19,13 @@ pub enum Choice {
 
 /// Whether the tray icon is there, so the window can be put away and still be reached.
 static IN_TRAY: AtomicBool = AtomicBool::new(false);
-/// Whether the window is put away. Windows doesn't draw hidden windows, and ByteBoost works
-/// between drawings, so the tray thread then keeps it going.
-static HIDDEN: AtomicBool = AtomicBool::new(false);
-/// Whether the small download form is open. Its window is drawn along with the main one, so a
-/// hidden main window must then be kept going fast enough for typing.
-static BUSY: AtomicBool = AtomicBool::new(false);
-/// Whether the window still has to answer the last wake-up. Windows hands out posted messages
-/// before clicks and keys, so sending more of them than it can handle would lock those out.
-static WAKING: AtomicBool = AtomicBool::new(false);
 static CHOICE: AtomicU8 = AtomicU8::new(0);
+/// Tells the main loop there is a choice to carry out.
+#[cfg_attr(not(windows), allow(dead_code))]
+static WAKE: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
 pub fn in_tray() -> bool {
     IN_TRAY.load(Ordering::SeqCst)
-}
-
-pub fn hidden() -> bool {
-    HIDDEN.load(Ordering::SeqCst)
-}
-
-pub fn set_hidden(hidden: bool) {
-    HIDDEN.store(hidden, Ordering::SeqCst);
-}
-
-pub fn set_busy(busy: bool) {
-    BUSY.store(busy, Ordering::SeqCst);
-}
-
-/// The window has finished a drawing.
-pub fn drawn() {
-    WAKING.store(false, Ordering::SeqCst);
 }
 
 /// The latest choice on the tray icon, once.
@@ -65,6 +43,9 @@ fn choose(choice: Choice) {
         // Quitting wins over a click that came just before or after it.
         Choice::Open => { let _ = CHOICE.compare_exchange(0, 1, Ordering::SeqCst, Ordering::SeqCst); }
         Choice::Quit => CHOICE.store(2, Ordering::SeqCst),
+    }
+    if let Some(wake) = WAKE.get() {
+        wake();
     }
 }
 
@@ -88,7 +69,9 @@ pub struct Notifier {
 impl Notifier {
     /// Puts ByteBoost's icon in the tray (Windows) or connects to the desktop's
     /// notifications (Linux). None where neither is possible.
-    pub fn start(tip: &str) -> Option<Self> {
+    /// `wake` runs whenever something is chosen there.
+    pub fn start(tip: &str, wake: impl Fn() + Send + Sync + 'static) -> Option<Self> {
+        let _ = WAKE.set(Box::new(wake));
         if !cfg!(any(windows, target_os = "linux", target_os = "macos")) {
             return None;
         }
@@ -116,27 +99,36 @@ impl Drop for Notifier {
 }
 
 #[cfg(windows)]
+pub use platform::show_running;
+
+#[cfg(windows)]
 mod platform {
-    use super::{choose, Choice, Message, Notice, BUSY, HIDDEN, IN_TRAY, WAKING};
+    use super::{choose, Choice, Message, Notice, IN_TRAY};
     use std::cell::RefCell;
     use std::sync::atomic::Ordering;
     use std::sync::mpsc::{Receiver, RecvTimeoutError};
     use std::time::Duration;
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM, LRESULT, POINT, WPARAM};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Shell::{
         Shell_NotifyIconW, NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIN_BALLOONUSERCLICK, NIN_SELECT, NIIF_ERROR, NIIF_INFO, NIIF_NOSOUND, NIM_ADD, NIM_DELETE, NIM_MODIFY,
         NIM_SETVERSION, NOTIFYICONDATAW, NOTIFYICON_VERSION_4,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
-        EnumWindows, GetCursorPos, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, LoadIconW, PeekMessageW,
+        AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow, DispatchMessageW,
+        FindWindowW, GetCursorPos, GetWindowThreadProcessId, LoadIconW, PeekMessageW,
         PostMessageW, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetMenuDefaultItem, TrackPopupMenu,
         TranslateMessage, IDI_APPLICATION, MF_STRING, MSG, PM_REMOVE, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON,
-        WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL, WM_PAINT, WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW,
+        WM_APP, WM_CONTEXTMENU, WM_ENDSESSION, WM_NULL, WM_USER, WNDCLASSW, WS_EX_TOOLWINDOW,
     };
 
     const FROM_ICON: u32 = WM_APP + 1;
+    /// Sent by a second ByteBoost that was just started (see `show_running`).
+    const STARTED_AGAIN: u32 = WM_APP + 2;
+    #[cfg(not(feature = "test-port"))]
+    const CLASS: &str = "ByteBoostNotifications";
+    #[cfg(feature = "test-port")]
+    const CLASS: &str = "ByteBoostTestNotifications";
     /// The icon was chosen with the keyboard (NIN_KEYSELECT).
     const KEY_SELECT: u32 = WM_USER + 1;
 
@@ -153,6 +145,10 @@ mod platform {
                     WM_CONTEXTMENU => menu(window),
                     _ => {}
                 }
+                return 0;
+            }
+            STARTED_AGAIN => {
+                choose(Choice::Open);
                 return 0;
             }
             // Windows is shutting down, or Setup needs ByteBoost closed.
@@ -201,22 +197,23 @@ mod platform {
         }
     }
 
-    /// ByteBoost's own main window.
-    unsafe fn main_window() -> HWND {
-        unsafe extern "system" fn visit(window: HWND, found: LPARAM) -> BOOL {
-            let mut process = 0;
-            GetWindowThreadProcessId(window, &mut process);
-            let mut title = [0u16; 64];
-            let length = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32).max(0) as usize;
-            if process == std::process::id() && String::from_utf16_lossy(&title[..length]) == crate::model::APP_NAME {
-                *(found as *mut HWND) = window;
-                return 0; // stop
+    /// Asks the ByteBoost that is already open to show its window, even when it has none now.
+    pub fn show_running() {
+        unsafe {
+            // At sign-in the other one may still be starting.
+            for _ in 0..20 {
+                let other = FindWindowW(wide(CLASS).as_ptr(), std::ptr::null());
+                if !other.is_null() {
+                    let mut process = 0;
+                    GetWindowThreadProcessId(other, &mut process);
+                    // Only the program just clicked may put a window in front; pass that on.
+                    AllowSetForegroundWindow(process);
+                    PostMessageW(other, STARTED_AGAIN, 0, 0);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(100));
             }
-            1
         }
-        let mut found: HWND = std::ptr::null_mut();
-        EnumWindows(Some(visit), &mut found as *mut HWND as LPARAM);
-        found
     }
 
     fn wide(text: &str) -> Vec<u16> {
@@ -233,7 +230,7 @@ mod platform {
     pub fn run(tip: &str, receiver: Receiver<Message>) {
         unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
-            let class = wide("ByteBoostNotifications");
+            let class = wide(CLASS);
             let window_class = WNDCLASSW {
                 lpfnWndProc: Some(answer),
                 hInstance: instance,
@@ -262,7 +259,6 @@ mod platform {
             ICON.set(Some((data, restarted)));
             add(&data);
 
-            std::thread::spawn(|| keep_going());
             loop {
                 let mut msg: MSG = std::mem::zeroed();
                 while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
@@ -279,46 +275,6 @@ mod platform {
             Shell_NotifyIconW(NIM_DELETE, &data);
             DestroyWindow(window);
         }
-    }
-
-    /// Wakes the put-away main window. On its own thread, as the icon's open menu holds the other.
-    unsafe fn keep_going() {
-        let mut main: HWND = std::ptr::null_mut();
-        // Whether the window has really gone from the screen yet.
-        let mut gone = false;
-        let mut woken = std::time::Instant::now();
-        loop {
-            let hidden = HIDDEN.load(Ordering::SeqCst);
-            if hidden {
-                if main.is_null() {
-                    main = main_window();
-                }
-                if IsWindowVisible(main) == 0 {
-                    gone = true;
-                } else if gone {
-                    // Starting ByteBoost again brought the window back.
-                    choose(Choice::Open);
-                }
-                // After a second without an answer, try again.
-                if !WAKING.swap(true, Ordering::SeqCst) || woken.elapsed() > Duration::from_secs(1) {
-                    woken = std::time::Instant::now();
-                    PostMessageW(main, WM_PAINT, 0, 0);
-                }
-            } else {
-                main = std::ptr::null_mut();
-                gone = false;
-            }
-            let form = hidden && BUSY.load(Ordering::SeqCst);
-            std::thread::sleep(Duration::from_millis(if form && in_use() { 15 } else if form { 50 } else { 200 }));
-        }
-    }
-
-    /// Whether the mouse or keyboard was used just now.
-    unsafe fn in_use() -> bool {
-        use windows_sys::Win32::System::SystemInformation::GetTickCount;
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
-        let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
-        GetLastInputInfo(&mut last) != 0 && GetTickCount().wrapping_sub(last.dwTime) < 500
     }
 
     unsafe fn show(data: &mut NOTIFYICONDATAW, notice: &Notice) {

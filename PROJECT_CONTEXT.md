@@ -13,9 +13,9 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 
 | | |
 |---|---|
-| Version | 1.0.6 (`native/Cargo.toml`) |
-| Language | Rust (2021 edition), single native executable, no runtime needed |
-| UI | egui / eframe 0.31, immediate-mode, every widget custom-painted |
+| Version | 2.0.0 (`native/Cargo.toml`) |
+| Language | Rust (2021 edition), single native executable. The window needs WebView2 (part of Windows 11, and of updated Windows 10) or WebKitGTK 4.1 (Linux) |
+| UI | One web page (`native/ui/index.html`, inside the program) in the system's own web view, through tao 0.38 + wry 0.58 |
 | Extension | Plain JavaScript, Manifest V3, one folder; `build.cjs` makes the Firefox package from it |
 | Data folder | Windows `%LOCALAPPDATA%\ByteBoost`, Linux `~/.local/share/ByteBoost`, macOS `~/Library/Application Support/ByteBoost` |
 | Earlier names | "Parcel Downloads", then "Grabbit IDM". Old data folders are migrated automatically; the Cargo package and some internal names still say `parcel` (see section 9). |
@@ -55,10 +55,12 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 ├─ native/                    The desktop app (Rust crate "parcel-downloads")
 │  ├─ Cargo.toml, Cargo.lock  Dependencies; release profile (LTO, stripped)
 │  ├─ build.rs                Windows: embeds icon, version info and app manifest via rc.exe
+│  ├─ ui/index.html           ALL screens: styles, page and script in one file; preview.js holds sample data for a browser
 │  ├─ assets/                 Logo (svg/png/ico), Windows app manifest
 │  └─ src/
 │     ├─ main.rs              Start-up: crash reporter, single instance, window, bridge, notifier
-│     ├─ ui.rs                ALL screens and dialogs (~4.5k lines), palette, preview renderer test
+│     ├─ app.rs               Between the page and the engine: carries out what the page asks, makes its state (JSON), updates, phone, browser
+│     ├─ window.rs            The windows (main, browser-download form, browser steps) and their web views
 │     ├─ manager.rs           The download manager: queue, workers, retries, events, scans
 │     ├─ transfer.rs          HTTP engine: probing, segment plan, ranged parts, resume, mirrors, rate limit
 │     ├─ transfer_tests.rs    Engine tests against a local fake HTTP server
@@ -70,6 +72,7 @@ A desktop **download manager** (in the spirit of IDM and Motrix) for **Windows**
 │     ├─ bridge.rs            Local HTTP bridge for the browser extension (127.0.0.1:52817)
 │     ├─ browsers.rs          Finds installed browsers for the "Add to browser" window
 │     ├─ remote.rs            Phone remote web server (0.0.0.0:52818) with code pairing
+│     ├─ icons.rs             The icon Windows has for a type of file (the page asks for icon/pdf)
 │     ├─ grabber.rs           Site grabber (link extraction and same-host crawl)
 │     ├─ checksum.rs          Hashing (MD5 hand-written, SHA via ring)
 │     ├─ scan.rs              Virus scanning (MpCmdRun / clamdscan / clamscan)
@@ -110,7 +113,7 @@ Rust toolchain on the original PC), `shots/`.
 - **Rust** stable (https://rustup.rs). The code uses `File::try_lock`, so Rust **1.89+**.
 - **Windows**: Visual Studio Build Tools (C++ workload, Windows SDK) for linking and `rc.exe`.
 - **Node.js** 18+ for `build.cjs`.
-- **Linux**: a C compiler; to *run*, X11 or Wayland with OpenGL. **macOS**: Xcode command-line tools.
+- **Linux**: a C compiler and `libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev`; to *run*, X11 or Wayland with `libwebkit2gtk-4.1-0`. **macOS**: Xcode command-line tools.
 
 ### Commands (run from the repository root)
 
@@ -151,28 +154,31 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 ## 4. Architecture
 
 ```
-          ┌──────────── ui.rs (egui, main thread) ────────────┐
- user ──▶ │ Desktop: pages, dialogs, settings, context menus  │
+          ┌───── ui/index.html (web view) ⇄ JSON ⇄ app.rs ────┐
+ user ──▶ │ pages, dialogs, menus │ App: commands, state      │
           └──────────────┬────────────────────────────────────┘
-                         │ calls / polls every frame (tick)
+                         │ calls / polls 5 times a second (tick)
                  ┌───────▼────────┐   mpsc channels   ┌────────────────────┐
                  │  manager.rs    │◀──────────────────│ worker threads     │
                  │  Library state │──── spawns ──────▶│ transfer / video / │
                  │  queue, events │                   │ torrent / scan     │
                  └───────┬────────┘                   └────────────────────┘
                          │ saves library.json (atomic write, file lock)
- browser ext ──HTTP──▶ bridge.rs ──▶ (queued into the UI on the next frame)
+ browser ext ──HTTP──▶ bridge.rs ──▶ (taken on the next tick)
  phone ───────HTTP──▶ remote.rs ──▶ (same)
 ```
 
 - **One source of truth**: `Library` (downloads, queues, settings, events, daily stats) in
   `model.rs`, owned by `Manager`, saved to `library.json` in the data folder.
 - **Workers** run on their own threads and report through `mpsc` channels and shared
-  `Arc<Progress>` atomics. The UI never blocks: `Manager::tick()` is called each frame.
+  `Arc<Progress>` atomics. The main loop never blocks: `App::tick()` runs 5 times a second, once a second
+  when idle by the clock, and at once when a thread wakes it.
 - **transfer.rs** probes with `Range: bytes=0-0`, builds a `SegmentPlan`
   (`min(max(1, size / 256 KiB), connections)` parts), writes parts to a `.part` file, and
   resumes only if the validator and size still match. `RateLimit` is a token bucket
   (0 = unlimited); each download has its own limit plus the shared one.
+- **Too many connections** (HTTP 429 / 503): a refused part waits until another part is done (`Turns`),
+  so the website's limit is kept instead of failing the download.
 - **External tools** (yt-dlp, aria2, MpCmdRun, ClamAV) run as child processes; their output is
   parsed line by line (`progress_line`, `verdict`, ...). Each parser has unit tests.
 - **Platform code** is behind `cfg(windows)`, `cfg(target_os = "macos")` etc. in
@@ -189,13 +195,16 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 ## 5. UI conventions
 
-- All drawing is custom in `ui.rs`. Colours come from palette functions (`PRIMARY()`, `CYAN()`,
-  `PANEL()`, `TEXT()`, `MUTED()`...), which switch for light/dark.
-- Palette (dark): primary `#2563EB`, accent `#618BFF`, surfaces `#08090C` → `#232936`,
-  text `#F0F2F8`, muted `#8D94A5`. Font for numbers: `mono()`.
-- **Preview renderer**: the ignored test `render_preview` draws every page and dialog off-screen
-  to PNGs (no window). Use it to check UI changes; a test also fails if a dialog grows taller
-  than the window allows.
+- The page talks to the program with `send(name, values)` (`App::obey`) and gets everything it shows
+  through `window.state(...)` (`App::state`). Answers to a question come through `Do::Tell`.
+- Names, links and notes come from websites: put them in as text (`textContent`), never as HTML. The
+  page may not load anything from the internet (see the Content-Security-Policy in `window.rs`).
+- The look: ByteBoost and Sound Player are from the same house (dark room, grain, white for what is
+  chosen). ByteBoost's own part is the block: a file is a wall of blocks that light up as they arrive.
+- **Preview**: open the page with `preview.js` added after its script to see it with sample data.
+- **Testing the real window**: build with `--features test-port`. It uses other ports and another
+  "already open" marker, so it runs beside an installed ByteBoost, and listens on port 9343 for the
+  Chrome DevTools protocol. Set `LOCALAPPDATA` to a test folder.
 - Wording: plain, friendly, no jargon; buttons say what they do.
 
 ---
@@ -204,8 +213,8 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 - `cargo test` runs about 60 tests: the engine against a fake HTTP server
   (ranges, resume, If-Range, mirrors, headers, rate limits), manager retries and events, parsers
-  for yt-dlp / aria2 / Defender / ClamAV output, update checks, patterns, UI stability.
-- Ignored tests need the network or real tools: real torrent, real Defender scan, real MEGA link (`MEGA_TEST_LINK`), preview render.
+  for yt-dlp / aria2 / Defender / ClamAV output, update checks, patterns, and what each command of the page does.
+- Ignored tests need the network or real tools: real torrent, real Defender scan, real MEGA link (`MEGA_TEST_LINK`).
   Run with `cargo test -- --ignored <name> --nocapture`.
 
 ---
@@ -235,7 +244,9 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
   re-encode files and garble characters like "…" and "·"; use an editor or Python.
 - **Line endings**: `.sh`, `.desktop`, `.plist`, `.yml` must stay LF (enforced in `.gitattributes`);
   a CRLF version string once broke the Linux tarball name.
-- **egui dialogs** fade in; the preview renderer advances time between frames so they render opaque.
+- **A closed window is gone**: closing to the tray destroys the web view, which frees about 250 MB. Nothing
+  the app needs may live only in the page.
+- **WebKitGTK** takes our `app://` address only once per `WebContext`, so each window has its own.
 - **aria2** reports a tiny metadata transfer first; totals under 256 KiB are ignored to avoid a fake "100%".
 - **yt-dlp on YouTube** needs Deno; HD needs ffmpeg to merge video+audio.
 - **Release exe in use**: `build.cjs` fails with EPERM if ByteBoost is running.
@@ -248,6 +259,5 @@ If `ByteBoost.exe` is open, Windows refuses to replace it: close the app before 
 
 The app was renamed twice. User-visible text says **ByteBoost** everywhere, but these internal
 names remain on purpose (renaming them would break existing installs or caches):
-the Cargo package `parcel-downloads`, `extension/parcel.js`, env vars `PARCEL_DEMO` /
-`PARCEL_PAGE` (preview renderer), the `struct Parcel` in `main.rs`.
+the Cargo package `parcel-downloads`, `extension/parcel.js`, the `.parcel-*` temporary files.
 Old data folders `ParcelDownloads` and `GrabbitIDM` are migrated to `ByteBoost` on first run.

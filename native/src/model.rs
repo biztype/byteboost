@@ -43,14 +43,6 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Self; 5] = [
-        Self::Documents,
-        Self::Media,
-        Self::Archives,
-        Self::Programs,
-        Self::Other,
-    ];
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Documents => "Documents",

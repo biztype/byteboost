@@ -1,134 +1,35 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod app;
 mod bridge;
 mod browsers;
 mod checksum;
 mod extension;
 mod grabber;
+mod icons;
 mod instance;
+mod manager;
 mod mega;
+mod model;
 mod notify;
 mod remote;
 mod scan;
-mod manager;
-mod model;
 mod torrent;
 mod transfer;
-mod ui;
 mod update;
 mod video;
 mod wake;
+mod window;
 mod ytdlp_setup;
 
-use eframe::egui;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use app::{App, Do, Pane};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+use window::{News, Windows};
 
-struct Capture {
-    file: PathBuf,
-    frames: u32,
-    outcome: Arc<Mutex<Option<Result<(), String>>>>,
-}
-
-struct Parcel {
-    desktop: ui::Desktop,
-    /// Frames left before a start with --minimized puts the window away.
-    minimize_in: Option<u8>,
-    /// Started by the browser: drawing on until the window can hide behind the tray icon.
-    hide_in: Option<u8>,
-    capture: Option<Capture>,
-    _capture_storage: Option<tempfile::TempDir>,
-}
-
-impl eframe::App for Parcel {
-    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
-        visuals.panel_fill.to_normalized_gamma_f32()
-    }
-
-    fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
-        self.desktop.draw(context);
-        notify::drawn();
-        // eframe shows the window after its first frame, so wait for that.
-        match self.minimize_in {
-            Some(0) => {
-                context.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                self.minimize_in = None;
-            }
-            Some(frames) => {
-                self.minimize_in = Some(frames - 1);
-                context.request_repaint();
-            }
-            None => {}
-        }
-        if let Some(frames) = self.hide_in {
-            // The first frame shows the window (off the screen); the tray icon takes a moment.
-            if frames < 100 && (notify::in_tray() || frames == 0) {
-                self.desktop.put_away(context);
-                self.hide_in = None;
-            } else {
-                self.hide_in = Some(frames - 1);
-                context.request_repaint_after(Duration::from_millis(16));
-            }
-        }
-        if let Some(capture) = &mut self.capture {
-            context.request_repaint_after(Duration::from_millis(16));
-            capture.frames += 1;
-            if capture.frames == 120 {
-                context.send_viewport_cmd(egui::ViewportCommand::Screenshot(
-                    egui::UserData::default(),
-                ));
-            }
-            if let Some(picture) = context.input(|input| {
-                input.events.iter().find_map(|event| match event {
-                    egui::Event::Screenshot { image, .. } => Some(image.clone()),
-                    _ => None,
-                })
-            }) {
-                let result =
-                    save_picture(&capture.file, &picture).map_err(|error| error.to_string());
-                *capture.outcome.lock().unwrap() = Some(result);
-                context.send_viewport_cmd(egui::ViewportCommand::Close);
-            } else if capture.frames == 360 {
-                *capture.outcome.lock().unwrap() =
-                    Some(Err("The window did not return a screenshot.".into()));
-                context.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
-        }
-    }
-}
-
-fn save_picture(path: &Path, picture: &egui::ColorImage) -> image::ImageResult<()> {
-    let bytes: Vec<u8> = picture
-        .pixels
-        .iter()
-        .flat_map(|color| color.to_srgba_unmultiplied())
-        .collect();
-    image::save_buffer_with_format(
-        path,
-        &bytes,
-        picture.width() as u32,
-        picture.height() as u32,
-        image::ColorType::Rgba8,
-        image::ImageFormat::Png,
-    )
-}
-
-/// The title-bar and taskbar icon, decoded from the bundled PNG.
-pub fn window_icon() -> Option<egui::IconData> {
-    #[cfg(target_os = "macos")]
-    let bytes = include_bytes!("../assets/byteboost-macos.png");
-    #[cfg(not(target_os = "macos"))]
-    let bytes = include_bytes!("../assets/byteboost.png");
-    let picture = image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
-    .ok()?
-    .into_rgba8();
-    Some(egui::IconData {
-        width: picture.width(),
-        height: picture.height(),
-        rgba: picture.into_raw(),
-    })
-}
+const USAGE: &str = "Usage: parcel-downloads [--minimized | --hidden]";
 
 fn main() {
     instance::install_crash_reporter();
@@ -147,122 +48,93 @@ fn launch() -> Result<(), Box<dyn std::error::Error>> {
     if wake::from_browser(&given) {
         return Ok(wake::answer()?);
     }
-    let mut args = given.into_iter();
-    let mut minimized = false;
-    let mut hidden = false;
-    let capture_file = match args.next() {
-        None => None,
-        // Used when Windows starts ByteBoost at sign-in: ready for the browser, out of the way.
-        Some(flag) if flag == "--minimized" => {
-            minimized = true;
-            None
-        }
-        // Used when the browser extension starts ByteBoost: only its download form shows.
-        Some(flag) if flag == "--hidden" => {
-            hidden = true;
-            None
-        }
-        Some(flag) if flag == "--screenshot" => {
-            let path = args
-                .next()
-                .ok_or("Provide a PNG destination after --screenshot.")?;
-            Some(std::path::absolute(path)?)
-        }
-        Some(_) => return Err("Usage: parcel-downloads [--minimized | --hidden | --screenshot <file.png>]".into()),
+    // --minimized: Windows starts ByteBoost at sign-in. --hidden: the browser extension or an
+    // update starts it. Both keep it out of the way, by the clock.
+    let away = match given.as_slice() {
+        [] => false,
+        [flag] if flag == "--minimized" || flag == "--hidden" => true,
+        _ => return Err(USAGE.into()),
     };
-    if args.next().is_some() {
-        return Err("Usage: parcel-downloads [--minimized | --hidden | --screenshot <file.png>]".into());
-    }
     // Only one ByteBoost at a time: a second launch brings the open window forward.
-    let _instance = if capture_file.is_none() {
-        match instance::claim(hidden) {
-            Some(held) => Some(held),
-            None => return Ok(()),
+    let Some(only_one) = instance::claim(away) else { return Ok(()) };
+
+    let events = EventLoopBuilder::<News>::with_user_event().build();
+    let proxy = events.create_proxy();
+    let mut app = App::new(model::storage_folder(), Arc::new(move || _ = proxy.send_event(News::Wake)));
+    app.connect();
+    let mut windows = Windows::new(events.create_proxy());
+    if !away {
+        app.todo.push(Do::Open(Pane::Main));
+    }
+    // Without a tray icon to open the window with, a window put away would be lost.
+    let mut check_tray = away.then(|| Instant::now() + Duration::from_secs(10));
+    let mut next = Instant::now();
+    let mut app = Some(app);
+    events.run(move |event, target, flow| {
+        let _ = &only_one;
+        let Some(running) = app.as_mut() else { return };
+        match event {
+            Event::UserEvent(News::Page(pane, text)) => {
+                let Ok(message) = serde_json::from_str(&text) else { return };
+                if !windows.obey(pane, &message) {
+                    running.obey(pane, &message);
+                    next = Instant::now();
+                }
+                if message["c"] == "win" && message["do"] == "close" {
+                    close(running, pane);
+                }
+            }
+            Event::UserEvent(News::Wake) => next = Instant::now(),
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
+                if let Some(pane) = windows.which(window_id) {
+                    close(running, pane);
+                }
+            }
+            // A click on the Mac's Dock.
+            Event::Reopen { .. } => running.todo.push(Do::Open(Pane::Main)),
+            // Saves the list and takes the tray icon away.
+            Event::LoopDestroyed => return app = None,
+            _ => {}
         }
-    } else {
-        None
-    };
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title(model::APP_NAME)
-        .with_inner_size([1030.0, 690.0])
-        .with_min_inner_size([775.0, 545.0])
-        // Like Motrix: no system title bar; the app draws its own window buttons.
-        .with_decorations(false)
-        .with_resizable(true);
-    if let Some(icon) = window_icon() {
-        viewport = viewport.with_icon(icon);
-    }
-    if hidden {
-        viewport = viewport.with_position([-20000.0, -20000.0]).with_active(false);
-    }
-    let capture_storage = if let Some(path) = &capture_file {
-        let parent = path
-            .parent()
-            .ok_or("Could not determine the PNG directory.")?;
-        std::fs::create_dir_all(parent)?;
-        viewport = viewport.with_active(false);
-        #[cfg(target_os = "windows")]
-        {
-            viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
+        if Instant::now() >= next {
+            next = Instant::now() + running.tick();
+            windows.show(running);
         }
-        Some(tempfile::tempdir_in(parent)?)
-    } else {
-        None
-    };
-    let options = eframe::NativeOptions {
-        viewport,
-        #[cfg(target_os = "macos")]
-        event_loop_builder: capture_file.as_ref().map(|_| {
-            Box::new(|builder: &mut winit::event_loop::EventLoopBuilder<_>| {
-                use winit::platform::macos::EventLoopBuilderExtMacOS;
-                builder.with_activate_ignoring_other_apps(false);
-            }) as eframe::EventLoopBuilderHook
-        }),
-        ..Default::default()
-    };
-    let capturing = capture_file.is_some();
-    let outcome = Arc::new(Mutex::new(None));
-    let app_outcome = outcome.clone();
-    eframe::run_native(
-        model::APP_NAME,
-        options,
-        Box::new(move |context| {
-            let storage = capture_storage
-                .as_ref()
-                .map_or_else(model::storage_folder, |temp| temp.path().into());
-            let mut desktop = ui::Desktop::new(&context.egui_ctx, Some(storage));
-            if capture_file.is_some() && std::env::var_os("PARCEL_DEMO").is_some() {
-                desktop.seed_demo();
+        if check_tray.is_some_and(|at| Instant::now() > at) {
+            check_tray = None;
+            if !notify::in_tray() && !windows.is_open(Pane::Main) {
+                running.todo.push(Do::Open(Pane::Main));
+                windows.start_small = true;
             }
-            if let (Some(_), Ok(page)) = (&capture_file, std::env::var("PARCEL_PAGE")) {
-                desktop.set_page(&page);
+        }
+        while !running.todo.is_empty() {
+            for task in std::mem::take(&mut running.todo) {
+                match task {
+                    Do::Open(pane) => {
+                        if let Err(error) = windows.open(pane, target, running) {
+                            instance::show_error(&error);
+                            if pane == Pane::Main && !notify::in_tray() {
+                                running.quit();
+                            }
+                        }
+                    }
+                    Do::Close(pane) => windows.close(pane),
+                    Do::Tell(pane, what, value) => windows.tell(pane, what, &value),
+                    Do::Quit => {
+                        *flow = ControlFlow::Exit;
+                        return;
+                    }
+                }
+                running.open = windows.list();
             }
-            if capture_file.is_none() {
-                let egui = context.egui_ctx.clone();
-                desktop.attach_bridge(bridge::start(move || egui.request_repaint()));
-                desktop.attach_notifier(notify::Notifier::start(model::APP_NAME));
-                desktop.register_with_browsers();
-            }
-            let capture = capture_file.map(|file| Capture {
-                file,
-                frames: 0,
-                outcome: app_outcome,
-            });
-            Ok(Box::new(Parcel {
-                desktop,
-                minimize_in: minimized.then_some(1),
-                hide_in: hidden.then_some(100),
-                capture,
-                _capture_storage: capture_storage,
-            }))
-        }),
-    )?;
-    if capturing {
-        outcome
-            .lock()
-            .unwrap()
-            .take()
-            .ok_or("The window was closed before saving its picture.")??;
+        }
+        *flow = ControlFlow::WaitUntil(next);
+    });
+}
+
+fn close(app: &mut App, pane: Pane) {
+    match pane {
+        Pane::Main => app.close_main(),
+        _ => app.todo.push(Do::Close(pane)),
     }
-    Ok(())
 }

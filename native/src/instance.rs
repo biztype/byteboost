@@ -18,11 +18,11 @@ pub fn claim(quiet: bool) -> Option<Instance> {
     {
         use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
         use windows_sys::Win32::System::Threading::CreateMutexW;
-        let name = wide("Local\\ByteBoost.SingleInstance");
+        let name = wide(if cfg!(feature = "test-port") { "Local\\ByteBoost.Test" } else { "Local\\ByteBoost.SingleInstance" });
         let mutex = unsafe { CreateMutexW(std::ptr::null(), 0, name.as_ptr()) };
         if !mutex.is_null() && unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
             if !quiet {
-                show_running_window();
+                crate::notify::show_running();
             }
             return None;
         }
@@ -75,60 +75,6 @@ fn show_running_window() {
 #[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
-}
-
-/// Finds the open ByteBoost window (a window titled ByteBoost that belongs to a process
-/// running this same program) and restores and focuses it.
-#[cfg(windows)]
-fn show_running_window() {
-    use windows_sys::Win32::Foundation::{CloseHandle, BOOL, HWND, LPARAM};
-    use windows_sys::Win32::System::Threading::{OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION};
-    use windows_sys::Win32::UI::WindowsAndMessaging::*;
-
-    let own_name = std::env::current_exe().ok().and_then(|path| path.file_name().map(|name| name.to_string_lossy().to_lowercase()));
-    struct Search {
-        own_name: Option<String>,
-        found: HWND,
-    }
-    unsafe extern "system" fn visit(window: HWND, data: LPARAM) -> BOOL {
-        let search = &mut *(data as *mut Search);
-        let mut title = [0u16; 64];
-        let length = GetWindowTextW(window, title.as_mut_ptr(), title.len() as i32);
-        if String::from_utf16_lossy(&title[..length.max(0) as usize]) != crate::model::APP_NAME {
-            return 1;
-        }
-        let mut process_id = 0;
-        GetWindowThreadProcessId(window, &mut process_id);
-        if process_id == std::process::id() {
-            return 1;
-        }
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_id);
-        if process.is_null() {
-            return 1;
-        }
-        let mut path = [0u16; 1024];
-        let mut size = path.len() as u32;
-        let ok = QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut size) != 0;
-        CloseHandle(process);
-        let exe = String::from_utf16_lossy(&path[..size as usize]).to_lowercase();
-        let same = ok && search.own_name.as_ref().is_some_and(|name| exe.ends_with(&format!("\\{name}")));
-        if same {
-            search.found = window;
-            return 0; // stop
-        }
-        1
-    }
-    let mut search = Search { own_name, found: std::ptr::null_mut() };
-    unsafe {
-        EnumWindows(Some(visit), &mut search as *mut Search as LPARAM);
-        if !search.found.is_null() {
-            if IsIconic(search.found) != 0 || IsWindowVisible(search.found) == 0 {
-                ShowWindow(search.found, SW_RESTORE);
-            }
-            ShowWindow(search.found, SW_SHOW);
-            SetForegroundWindow(search.found);
-        }
-    }
 }
 
 /// Where crash reports are kept.

@@ -4,7 +4,8 @@ Read `PROJECT_CONTEXT.md` first. It is the full guide: what the app does, the re
 architecture, security boundaries, tests, status and gotchas.
 
 ## Quick facts
-- Rust + egui 0.31 desktop download manager (`native/`), plus a browser extension (`extension/`).
+- Rust desktop download manager (`native/`): the screens are one web page, `native/ui/index.html`, shown
+  by the system's own web view (tao + wry), plus a browser extension (`extension/`).
 - Version lives in `native/Cargo.toml`. Builds: `node build.cjs` (Windows), `node build.cjs linux`
   (Docker), `macos/build.sh` (on a Mac). CI release workflow: `.github/workflows/release.yml`.
 - Tests: `cargo test --manifest-path native/Cargo.toml`. Ignored tests need the network or real tools.

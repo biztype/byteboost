@@ -13,7 +13,10 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[cfg(not(feature = "test-port"))]
 pub const PORT: u16 = 52818;
+#[cfg(feature = "test-port")]
+pub const PORT: u16 = 52918;
 const CODE_LIFETIME: Duration = Duration::from_secs(600);
 const MAX_WRONG: u32 = 5;
 
@@ -291,7 +294,7 @@ button.small{width:auto;margin:0;padding:7px 12px;font-size:13px;background:#232
 .item small{color:var(--muted)}.bar{height:5px;background:#232936;border-radius:3px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--teal)}
 .hidden{display:none}
 </style></head><body>
-<header><svg class="logo" viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="57" fill="#1557FF"/><path class="byteboost-mark" d="M53.50 50.00A12.00 12.00 0 0 1 65.50 38.00L94.60 38.00A5.00 5.00 0 0 1 99.50 43.98L82.46 129.22A4.00 4.00 0 0 0 86.38 134.00L116.62 134.00A4.00 4.00 0 0 1 120.54 138.78L105.82 212.39A2.00 2.00 0 0 1 103.86 214.00L90.47 214.00A12.00 12.00 0 0 1 81.99 210.49L57.01 185.51A12.00 12.00 0 0 1 53.50 177.03ZM138.24 41.14A5.00 5.00 0 0 1 142.89 38.00L160.53 38.00A12.00 12.00 0 0 1 169.01 41.51L193.99 66.49A12.00 12.00 0 0 1 197.50 74.97L197.50 101.03A12.00 12.00 0 0 1 193.99 109.51L183.16 120.34A8.00 8.00 0 0 0 183.16 131.66L201.99 150.49A12.00 12.00 0 0 1 205.50 158.97L205.50 177.03A12.00 12.00 0 0 1 201.99 185.51L177.01 210.49A12.00 12.00 0 0 1 168.53 214.00L112.05 214.00A2.00 2.00 0 0 1 110.20 211.26L145.31 123.49A4.00 4.00 0 0 0 141.59 118.00L113.41 118.00A4.00 4.00 0 0 1 109.69 112.51Z" fill="#fff"/></svg><h1>ByteBoost</h1><span id="who" class="msg"></span></header>
+<header><img class="logo" src="/icon.png" alt=""><h1>ByteBoost</h1><span id="who" class="msg"></span></header>
 <section id="pair" class="card hidden">
  <label for="code">Pairing code shown in ByteBoost (⋯ menu → Connect phone)</label>
  <input id="code" class="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">
