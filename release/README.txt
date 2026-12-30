@@ -18,7 +18,7 @@ Getting started
 
 Browser extension
   The "extension" folder works in Chrome, Edge, Brave, Opera, Vivaldi and
-  Firefox. Click "Add to browser" in the app, or see extension\INSTALL.txt.
+  Firefox. Click "Browser" on the left in the app, or see extension\INSTALL.txt.
 
 Videos and torrents (optional)
   YouTube, Instagram and other video sites use yt-dlp; torrents and magnet

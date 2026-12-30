@@ -24,7 +24,7 @@ Optional extras (install with your package manager):
   Ubuntu / Debian:  sudo apt install yt-dlp ffmpeg aria2 clamav libnotify-bin wmctrl
   Fedora:           sudo dnf install yt-dlp ffmpeg aria2 clamav libnotify wmctrl
 
-Browser extension: click "Add to browser" in ByteBoost, or see
+Browser extension: click "Browser" on the left in ByteBoost, or see
 extension/INSTALL.txt (Chrome, Edge, Brave, Opera,
 Vivaldi and Firefox all work on Linux).
 
